@@ -69,6 +69,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showPlayback by remember { mutableStateOf(false) }
+    var showLanguage by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // gradient top: back, avatar, name
@@ -118,6 +120,9 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)
         ) {
+            MenuRow("Playback settings", Icons.Filled.Settings) { showPlayback = true }
+            MenuRow("Equalizer & sound effects", Icons.Filled.Equalizer) { showEq = true }
+            MenuRow("Language", Icons.Filled.Info) { showLanguage = true }
             MenuRow("Sleep timer", Icons.Filled.Bedtime) { showSleep = true }
             MenuRow("App settings", Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
@@ -128,7 +133,9 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     }
 
     if (showStyle) StyleDialog(vm) { showStyle = false }
-    if (showEq) EqDialog(vm) { showEq = false }
+    if (showEq) SoundEffectsDialog(vm) { showEq = false }
+    if (showPlayback) PlaybackSettingsDialog { showPlayback = false }
+    if (showLanguage) LanguageDialog { showLanguage = false }
     if (showSleep) {
         val active = vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()
         SleepDialog(vm, active) { showSleep = false }

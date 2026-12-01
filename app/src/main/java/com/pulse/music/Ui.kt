@@ -568,16 +568,8 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
             .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // spinning vinyl
-        Box(
-            Modifier.size(52.dp).rotate(if (vm.isPlaying) angle else 0f)
-                .clip(CircleShape).background(Color(0xFF0E0E0E)).border(2.dp, Color(0xFF3A3A3A), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
-            }
-        }
+        // Album artwork thumbnail, matching the reference mini-player.
+        Art(item.mediaMetadata.artworkUri, Modifier.size(52.dp), 12.dp)
         Spacer(Modifier.width(14.dp))
         Text(
             item.titleText + " - " + item.artistText,
@@ -625,59 +617,66 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", modifier = Modifier.size(32.dp)) }
-                Text("Now playing", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxWidth().aspectRatio(1f), 20.dp)
-            Spacer(Modifier.height(24.dp))
-            Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-
-            val shown = if (dragging) dragValue else position.toFloat()
-            val max = if (duration > 0) duration.toFloat() else 1f
-            Slider(
-                value = shown.coerceIn(0f, max),
-                onValueChange = { dragging = true; dragValue = it },
-                onValueChangeFinished = { vm.seekTo(dragValue.toLong()); position = dragValue.toLong(); dragging = false },
-                valueRange = 0f..max
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(fmt(shown.toLong()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(fmt(duration), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(8.dp))
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.toggleShuffle() }) {
-                    Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (vm.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(Modifier.fillMaxSize(), color = Color.Black) {
+        Box(Modifier.fillMaxSize()) {
+            // Full-screen artwork backdrop inspired by the reference player.
+            Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxSize(), 0.dp)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = .62f),
+                .38f to Color.Black.copy(alpha = .25f),
+                1f to Color.Black.copy(alpha = .94f)
+            )))
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(item?.titleText ?: "Now playing", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Color.White.copy(alpha = .68f), fontSize = 14.sp)
+                    }
+                    IconButton(onClick = { showEq = true }) { Icon(Icons.Filled.Equalizer, "Sound effects", tint = Color.White) }
                 }
-                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipPrevious, "Previous", modifier = Modifier.size(36.dp)) }
-                FilledIconButton(onClick = { vm.togglePlay() }, modifier = Modifier.size(72.dp)) {
-                    Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play", modifier = Modifier.size(40.dp))
+                Spacer(Modifier.weight(1f, fill = true))
+                // A restrained artwork tile keeps the track identifiable over the immersive backdrop.
+                Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxWidth(.78f).aspectRatio(1f), 18.dp)
+                Spacer(Modifier.height(26.dp))
+                Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
+                Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Color.White.copy(alpha = .72f), textAlign = TextAlign.Center)
+                Spacer(Modifier.height(18.dp))
+                val shown = if (dragging) dragValue else position.toFloat()
+                val max = if (duration > 0) duration.toFloat() else 1f
+                Slider(value = shown.coerceIn(0f, max), onValueChange = { dragging = true; dragValue = it },
+                    onValueChangeFinished = { vm.seekTo(dragValue.toLong()); position = dragValue.toLong(); dragging = false },
+                    valueRange = 0f..max, colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = PulsePink, activeTrackColor = PulsePink, inactiveTrackColor = Color.White.copy(alpha = .3f)))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(fmt(shown.toLong()), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
+                    Text(fmt(duration), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
                 }
-                IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipNext, "Next", modifier = Modifier.size(36.dp)) }
-                IconButton(onClick = { vm.cycleRepeat() }) {
-                    Icon(
-                        if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
-                        tint = if (vm.repeat == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-                    )
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { vm.toggleShuffle() }) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (vm.shuffle) PulsePink else Color.White) }
+                    IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                    FilledIconButton(onClick = { vm.togglePlay() }, modifier = Modifier.size(74.dp), colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PulsePink)) {
+                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(42.dp))
+                    }
+                    IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                    IconButton(onClick = { vm.cycleRepeat() }) {
+                        Icon(if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
+                            tint = if (vm.repeat == Player.REPEAT_MODE_OFF) Color.White else PulsePink)
+                    }
                 }
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { showSleep = true }) {
-                    Icon(Icons.Filled.Bedtime, null); Spacer(Modifier.width(6.dp))
-                    Text(if (sleepLeft > 0) "Sleep " + fmt(sleepLeft) else "Sleep timer")
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = { showSleep = true }) { Icon(Icons.Filled.Bedtime, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text(if (sleepLeft > 0) "Sleep " + fmt(sleepLeft) else "Sleep timer", color = Color.White) }
+                    TextButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("Queue", color = Color.White) }
                 }
-                TextButton(onClick = { showEq = true }) {
-                    Icon(Icons.Filled.Equalizer, null); Spacer(Modifier.width(6.dp)); Text("Equalizer")
-                }
+                Spacer(Modifier.height(18.dp))
             }
         }
     }
