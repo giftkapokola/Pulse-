@@ -210,7 +210,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             SwitchRow(
                 "Hide system navigation", "Cleans up the pages. Swipe up from the bottom to show the bar.",
                 vm.hideNav
-            ) { vm.setHideNav(it) }
+            ) { vm.chooseHideNav(it) }
             HorizontalDivider(color = HairLine)
 
             SwitchRow(
