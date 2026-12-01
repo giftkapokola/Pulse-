@@ -572,7 +572,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
         return
     }
     PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
-    LazyColumn(Modifier.fillMaxSize(), state = state) {
+    LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
             val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>("Remove from playlist" to { vm.removeFromPlaylist(d.key, s) }) else emptyList()
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd, extra)) { vm.play(list, i) }
