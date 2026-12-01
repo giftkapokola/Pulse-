@@ -18,7 +18,10 @@ class PlaylistStore(ctx: Context) {
                 val ids = o.getJSONArray("ids")
                 val list = ArrayList<Long>()
                 for (j in 0 until ids.length()) list.add(ids.getLong(j))
-                out.add(Playlist(o.getString("name"), list))
+                val ka = o.optJSONArray("keys")
+                val keys = ArrayList<String>()
+                for (j in 0 until list.size) keys.add(ka?.optString(j, "") ?: "")
+                out.add(Playlist(o.getString("name"), list, keys))
             }
             out
         } catch (t: Throwable) {
@@ -34,6 +37,9 @@ class PlaylistStore(ctx: Context) {
             val ids = JSONArray()
             for (id in p.ids) ids.put(id)
             o.put("ids", ids)
+            val keys = JSONArray()
+            for (i in p.ids.indices) keys.put(p.keys.getOrElse(i) { "" })
+            o.put("keys", keys)
             arr.put(o)
         }
         sp.edit().putString("all", arr.toString()).apply()

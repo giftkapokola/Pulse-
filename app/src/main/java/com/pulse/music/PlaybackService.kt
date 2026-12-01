@@ -25,6 +25,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /**
  * Plays music in the background. The notification, lock-screen controls and Bluetooth/headset buttons come from the media session.
@@ -55,6 +56,9 @@ class PlaybackService : MediaSessionService() {
         player.pause()
         publish()
     }
+    private val ioThread = Executors.newSingleThreadExecutor()
+    private var queueDirty = false
+    private val queueRun = Runnable { saveQueueNow() }
     private val saveRun = object : Runnable {
         override fun run() {
             saveState()
@@ -91,7 +95,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                saveQueue()
+                scheduleQueueSave()
                 saveState()
             }
 
@@ -137,6 +141,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (queueDirty) writeQueue(snapshotQueue()) // flush a pending change before the player goes away
+        ioThread.shutdown()
         saveState()
         eq?.release()
         eq = null
@@ -300,20 +306,47 @@ class PlaybackService : MediaSessionService() {
             .apply()
     }
 
-    private fun saveQueue() {
-        if (player.mediaItemCount == 0) {
+    /** Queue changes come in bursts (adding a whole list): wait a moment, then save once. */
+    private fun scheduleQueueSave() {
+        queueDirty = true
+        handler.removeCallbacks(queueRun)
+        handler.postDelayed(queueRun, 1500L)
+    }
+
+    private class QueueEntry(val id: String, val title: String, val artist: String, val album: String, val art: String)
+
+    /** Cheap copy of the queue, taken on the main thread (the player may only be read there). */
+    private fun snapshotQueue(): List<QueueEntry> = (0 until player.mediaItemCount).map { i ->
+        val m = player.getMediaItemAt(i)
+        QueueEntry(
+            m.mediaId,
+            m.mediaMetadata.title?.toString() ?: "",
+            m.mediaMetadata.artist?.toString() ?: "",
+            m.mediaMetadata.albumTitle?.toString() ?: "",
+            m.mediaMetadata.artworkUri?.toString() ?: ""
+        )
+    }
+
+    private fun saveQueueNow() {
+        queueDirty = false
+        val snap = snapshotQueue()
+        try { ioThread.execute { writeQueue(snap) } } catch (t: Throwable) { writeQueue(snap) }
+    }
+
+    /** Building the text and writing it can be slow for a big queue, so this runs off the main thread. */
+    private fun writeQueue(snap: List<QueueEntry>) {
+        if (snap.isEmpty()) {
             prefs.edit().remove("queue").apply()
             return
         }
         val arr = JSONArray()
-        for (i in 0 until player.mediaItemCount) {
-            val m = player.getMediaItemAt(i)
+        for (e in snap) {
             val o = JSONObject()
-            o.put("id", m.mediaId)
-            o.put("title", m.mediaMetadata.title?.toString() ?: "")
-            o.put("artist", m.mediaMetadata.artist?.toString() ?: "")
-            o.put("album", m.mediaMetadata.albumTitle?.toString() ?: "")
-            o.put("art", m.mediaMetadata.artworkUri?.toString() ?: "")
+            o.put("id", e.id)
+            o.put("title", e.title)
+            o.put("artist", e.artist)
+            o.put("album", e.album)
+            o.put("art", e.art)
             arr.put(o)
         }
         prefs.edit().putString("queue", arr.toString()).apply()

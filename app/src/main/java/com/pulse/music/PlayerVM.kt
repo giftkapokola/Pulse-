@@ -28,6 +28,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val store = PlaylistStore(app)
     private val prefs = Prefs(app)
     private var byId: Map<Long, Song> = emptyMap()
+    private var byKey: Map<String, Song> = emptyMap()
 
     // library
     var songs by mutableStateOf<List<Song>>(emptyList()); private set
@@ -114,6 +115,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { Library.load(getApplication()) }
             byId = list.associateBy { it.id }
+            byKey = list.associateBy { it.key }
+            migratePlaylistKeys()
             songs = list
             albums = Library.albums(list)
             artists = Library.artists(list)
@@ -213,20 +216,50 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun deletePlaylist(name: String) = savePlaylists(playlists.filter { it.name != name })
 
+    private fun Playlist.entries(): List<Pair<Long, String>> =
+        ids.mapIndexed { i, id -> id to keys.getOrElse(i) { "" } }
+
+    private fun build(name: String, e: List<Pair<Long, String>>) =
+        Playlist(name, e.map { it.first }, e.map { it.second })
+
+    /** The song an entry points to: by id when it still matches, otherwise by title/artist/length. */
+    private fun resolve(id: Long, key: String): Song? {
+        val s = byId[id]
+        if (s != null && (key.isEmpty() || s.key == key)) return s
+        return if (key.isNotEmpty()) byKey[key] else null
+    }
+
+    /** Older playlists were saved with ids only: add the stable key once the library is known. */
+    private fun migratePlaylistKeys() {
+        var changed = false
+        val updated = playlists.map { p ->
+            if (p.keys.size == p.ids.size && p.keys.none { it.isEmpty() }) p
+            else {
+                changed = true
+                build(p.name, p.entries().map { (id, k) -> id to (k.ifEmpty { byId[id]?.key ?: "" }) })
+            }
+        }
+        if (changed) savePlaylists(updated)
+    }
+
     fun addToPlaylist(name: String, song: Song) {
-        savePlaylists(playlists.map {
-            if (it.name == name && !it.ids.contains(song.id)) Playlist(it.name, it.ids + song.id) else it
+        savePlaylists(playlists.map { p ->
+            if (p.name == name && p.entries().none { (id, k) -> id == song.id || k == song.key })
+                build(p.name, p.entries() + (song.id to song.key))
+            else p
         })
         toast("Added to $name")
     }
 
-    fun removeFromPlaylist(name: String, songId: Long) {
-        savePlaylists(playlists.map { if (it.name == name) Playlist(it.name, it.ids.filter { id -> id != songId }) else it })
+    fun removeFromPlaylist(name: String, song: Song) {
+        savePlaylists(playlists.map { p ->
+            if (p.name == name) build(p.name, p.entries().filter { (id, k) -> id != song.id && k != song.key }) else p
+        })
     }
 
     fun playlistSongs(name: String): List<Song> {
         val p = playlists.firstOrNull { it.name == name } ?: return emptyList()
-        return p.ids.mapNotNull { byId[it] }
+        return p.entries().mapNotNull { (id, k) -> resolve(id, k) }
     }
 
     private fun toast(msg: String) {

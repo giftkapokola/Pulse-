@@ -16,6 +16,8 @@ data class Song(
     val durationMs: Long,
     val track: Int
 ) {
+    /** Stays the same if MediaStore hands out new ids (rescan, restore on a new phone). */
+    val key: String get() = "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}"
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     val artUri: Uri get() = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
 
@@ -36,7 +38,7 @@ data class Song(
 
 data class AlbumInfo(val id: Long, val name: String, val artist: String, val songs: List<Song>)
 data class ArtistInfo(val name: String, val songs: List<Song>)
-data class Playlist(val name: String, val ids: List<Long>)
+data class Playlist(val name: String, val ids: List<Long>, val keys: List<String> = emptyList())
 
 object Library {
     fun load(ctx: Context): List<Song> {

@@ -193,15 +193,17 @@ fun Shell(vm: PlayerVM) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var ascending by rememberSaveable { mutableStateOf(true) }
-    var detail by remember { mutableStateOf<Detail?>(null) }
-    var showPlayer by remember { mutableStateOf(false) }
-    var showQueue by remember { mutableStateOf(false) }
-    var showMe by remember { mutableStateOf(false) }
+    var detailKind by rememberSaveable { mutableIntStateOf(-1) }
+    var detailKey by rememberSaveable { mutableStateOf("") }
+    val detail: Detail? = if (detailKind >= 0) Detail(detailKind, detailKey) else null
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showMe by rememberSaveable { mutableStateOf(false) }
     var pickSong by remember { mutableStateOf<Song?>(null) }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
     BackHandler(enabled = !showPlayer && showMe) { showMe = false }
-    BackHandler(enabled = !showPlayer && !showMe && detail != null) { detail = null }
+    BackHandler(enabled = !showPlayer && !showMe && detail != null) { detailKind = -1 }
     val (washBrush, fadeBrush) = headerBrushes(vm.style)
 
     val q = query.trim().lowercase()
@@ -228,7 +230,7 @@ fun Shell(vm: PlayerVM) {
                     MeScreen(vm, onBack = { showMe = false })
                 } else if (d != null) {
                     Column(Modifier.statusBarsPadding().fillMaxSize()) {
-                        DetailScreen(vm, d, onBack = { detail = null }, onAdd = { pickSong = it })
+                        DetailScreen(vm, d, onBack = { detailKind = -1 }, onAdd = { pickSong = it })
                     }
                 } else {
                     // gradient header: title, search, tabs, play / shuffle / count / sort
@@ -263,7 +265,7 @@ fun Shell(vm: PlayerVM) {
                             listOf("Songs", "Albums", "Artists", "Playlists").forEachIndexed { i, name ->
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { tab = i; detail = null }.padding(vertical = 10.dp)
+                                    modifier = Modifier.clickable { tab = i; detailKind = -1 }.padding(vertical = 10.dp)
                                 ) {
                                     Text(
                                         name, fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -307,9 +309,9 @@ fun Shell(vm: PlayerVM) {
                     } else {
                         when (tab) {
                             0 -> SongsTab(vm, visibleSongs, onAdd = { pickSong = it })
-                            1 -> AlbumsTab(vm, q) { detail = Detail(0, it.toString()) }
-                            2 -> ArtistsTab(vm, q) { detail = Detail(1, it) }
-                            else -> PlaylistsTab(vm) { detail = Detail(2, it) }
+                            1 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
+                            2 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
+                            else -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
                         }
                     }
                 }
@@ -545,7 +547,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
     PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
     LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
-            val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>("Remove from playlist" to { vm.removeFromPlaylist(d.key, s.id) }) else emptyList()
+            val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>("Remove from playlist" to { vm.removeFromPlaylist(d.key, s) }) else emptyList()
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd, extra)) { vm.play(list, i) }
         }
     }
@@ -556,12 +558,6 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
 @Composable
 fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
     val item = vm.current ?: return
-    val spin = rememberInfiniteTransition(label = "spin")
-    val angle by spin.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart),
-        label = "angle"
-    )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
             .clip(CircleShape).background(Color(0xFF222222)).clickable(onClick = onOpen)
