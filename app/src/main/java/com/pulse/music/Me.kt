@@ -26,6 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
@@ -66,7 +73,7 @@ private fun playingTime(ms: Long): String {
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
-    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer
+    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = 0 }
     when (page) {
@@ -75,6 +82,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         3 -> AboutPage(vm) { page = 0 }
         4 -> LanguagePage(vm) { page = 0 }
         5 -> SleepTimerPage(vm, vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()) { page = 0 }
+        6 -> StylePage(vm) { page = 0 }
+        7 -> ScanPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -83,7 +92,6 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
 private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
     val ctx = LocalContext.current
     val (wash, fade) = headerBrushes(vm.style)
-    var showStyle by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // gradient top: back, avatar, name
@@ -122,8 +130,8 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
 
         // three tiles
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("Style Center", Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { showStyle = true }
-            Tile("Scan Songs", Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { vm.refresh() }
+            Tile("Style Center", Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { openPage(6) }
+            Tile("Scan Songs", Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { openPage(7) }
             Tile("Equalizer", Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(2) }
         }
         Spacer(Modifier.height(16.dp))
@@ -145,7 +153,6 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         Spacer(Modifier.height(24.dp))
     }
 
-    if (showStyle) StyleDialog(vm) { showStyle = false }
 }
 
 @Composable
@@ -174,29 +181,70 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun StyleDialog(vm: PlayerVM, onDone: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("Style Center") },
-        text = {
-            Column {
-                HeaderStyles.forEachIndexed { i, s ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.chooseStyle(i); onDone() }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(40.dp)
-                                .border(if (vm.style == i) 3.dp else 0.dp, Color.White, CircleShape)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(s.colors))
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(s.name, style = MaterialTheme.typography.bodyLarge)
+private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Personalization", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.padding(start = 20.dp, top = 14.dp)) {
+            Text("Theme", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(4.dp))
+            Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
+            HeaderStyles.withIndex().toList().chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { (i, st) ->
+                        Column(Modifier.weight(1f).clickable { vm.chooseStyle(i) }) {
+                            Box(
+                                Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(Brush.linearGradient(st.colors))
+                                    .border(if (vm.style == i) 2.dp else 0.dp, if (vm.style == i) PulsePink else Color.Transparent, RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Box(Modifier.padding(bottom = 14.dp).size(26.dp).clip(CircleShape).background(if (vm.style == i) PulsePink else Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                                    if (vm.style == i) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(st.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        }
                     }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } }
-    )
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun ScanPage(vm: PlayerVM, onBack: () -> Unit) {
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.refresh(); started = true }
+    val scanning = !started || vm.loading
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Scan songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (scanning) {
+                CircularProgressIndicator(color = PulsePink, modifier = Modifier.size(64.dp))
+                Spacer(Modifier.height(24.dp))
+                Text("Scanning your phone for music\u2026", fontSize = 17.sp, color = Color.White, textAlign = TextAlign.Center)
+            } else {
+                Box(Modifier.size(72.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+                Spacer(Modifier.height(24.dp))
+                Text("${vm.songs.size} songs found", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text("Your library is up to date.", fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
+                Spacer(Modifier.height(28.dp))
+                Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) { Text("Done", color = Color.White) }
+            }
+        }
+    }
 }
