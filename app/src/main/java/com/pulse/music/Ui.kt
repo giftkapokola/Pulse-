@@ -56,6 +56,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
@@ -185,10 +187,6 @@ fun Root(vm: PlayerVM) {
 
 private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist
 
-private val HeaderBrush = Brush.linearGradient(
-    listOf(Color(0xFFE8731A), Color(0xFFE5235A), Color(0xFFA020C0), Color(0xFF3A1478), Color.Black)
-)
-
 @Composable
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -198,10 +196,13 @@ fun Shell(vm: PlayerVM) {
     var detail by remember { mutableStateOf<Detail?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showMe by remember { mutableStateOf(false) }
     var pickSong by remember { mutableStateOf<Song?>(null) }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
-    BackHandler(enabled = !showPlayer && detail != null) { detail = null }
+    BackHandler(enabled = !showPlayer && showMe) { showMe = false }
+    BackHandler(enabled = !showPlayer && !showMe && detail != null) { detail = null }
+    val (washBrush, fadeBrush) = headerBrushes(vm.style)
 
     val q = query.trim().lowercase()
     val visibleSongs = remember(vm.songs, q, ascending) {
@@ -223,13 +224,15 @@ fun Shell(vm: PlayerVM) {
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
                 val d = detail
-                if (d != null) {
+                if (showMe) {
+                    MeScreen(vm, onBack = { showMe = false })
+                } else if (d != null) {
                     Column(Modifier.statusBarsPadding().fillMaxSize()) {
                         DetailScreen(vm, d, onBack = { detail = null }, onAdd = { pickSong = it })
                     }
                 } else {
                     // gradient header: title, search, tabs, play / shuffle / count / sort
-                    Column(Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().padding(bottom = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().background(washBrush).background(fadeBrush).statusBarsPadding().padding(bottom = 4.dp)) {
                         if (searching) {
                             OutlinedTextField(
                                 value = query,
@@ -245,14 +248,15 @@ fun Shell(vm: PlayerVM) {
                             )
                         } else {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Pulse", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                Text("Pulse", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     "Music", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f)).padding(horizontal = 12.dp, vertical = 3.dp)
                                 )
                                 Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                                IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                                IconButton(onClick = { showMe = true }) { Icon(Icons.Outlined.AccountCircle, "Me", tint = Color.White, modifier = Modifier.size(32.dp)) }
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {

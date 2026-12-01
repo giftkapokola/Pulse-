@@ -39,3 +39,14 @@ class PlaylistStore(ctx: Context) {
         sp.edit().putString("all", arr.toString()).apply()
     }
 }
+
+/** Small settings and stats kept on the phone: header look and total playing time. */
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("pulse_prefs", Context.MODE_PRIVATE)
+    var style: Int
+        get() = sp.getInt("style", 0)
+        set(v) { sp.edit().putInt("style", v).apply() }
+    var playedMs: Long
+        get() = sp.getLong("played_ms", 0L)
+        set(v) { sp.edit().putLong("played_ms", v).apply() }
+}

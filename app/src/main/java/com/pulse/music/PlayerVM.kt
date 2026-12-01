@@ -18,6 +18,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -25,6 +26,7 @@ import kotlin.random.Random
 class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     private val store = PlaylistStore(app)
+    private val prefs = Prefs(app)
     private var byId: Map<Long, Song> = emptyMap()
 
     // library
@@ -45,7 +47,24 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var queueIndex by mutableStateOf(0); private set
     var extras by mutableStateOf(Bundle.EMPTY); private set
 
+    // look and stats (the Me screen)
+    var style by mutableStateOf(prefs.style); private set
+    var playedMs by mutableStateOf(prefs.playedMs); private set
+
+    fun setStyle(i: Int) { style = i; prefs.style = i }
+
     init {
+        // count the time music is actually playing (saved every 10 seconds)
+        viewModelScope.launch {
+            var ticks = 0
+            while (true) {
+                delay(1000)
+                if (isPlaying) {
+                    playedMs += 1000
+                    if (++ticks % 10 == 0) prefs.playedMs = playedMs
+                }
+            }
+        }
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
         val future = MediaController.Builder(app, token)
             .setListener(object : MediaController.Listener {
@@ -81,6 +100,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        prefs.playedMs = playedMs
         controller?.release()
         controller = null
         super.onCleared()
