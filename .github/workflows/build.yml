@@ -1,18 +1,29 @@
-name: Build APK
+name: Build Release APK
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip the project
-        run: unzip -q "*.zip"
+      # If the project is still inside a zip in the repo, unpack it.
+      - name: Find the project
+        id: proj
+        run: |
+          if [ ! -f app/build.gradle.kts ]; then
+            unzip -q "*.zip"
+            echo "dir=PulseMusic" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -23,11 +34,46 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
-        working-directory: PulseMusic
-        run: gradle assembleDebug --no-daemon --stacktrace
+      # Uses your own key if you added the KEYSTORE_* secrets, otherwise makes a throwaway one.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          S_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          S_ALIAS: ${{ secrets.KEY_ALIAS }}
+          S_KEYPASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            PASS="$S_PASS"; ALIAS="$S_ALIAS"; KEYPASS="${S_KEYPASS:-$S_PASS}"
+          else
+            PASS="pulsemusic"; ALIAS="pulse"; KEYPASS="pulsemusic"
+            keytool -genkeypair -v -keystore "$KS" -storepass "$PASS" -keypass "$KEYPASS" \
+              -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Pulse Music, O=Pulse, C=US"
+          fi
+          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: |
+          cp "${{ steps.proj.outputs.dir }}"/app/build/outputs/apk/release/*.apk PulseMusic.apk
+          ls -la PulseMusic.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseMusic-debug-apk
-          path: PulseMusic/app/build/outputs/apk/debug/*.apk
+          name: PulseMusic-release-apk
+          path: PulseMusic.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Pulse Music v1.0.${{ github.run_number }}
+          files: PulseMusic.apk
