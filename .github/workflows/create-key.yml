@@ -1,0 +1,56 @@
+name: Create signing key
+
+# Run this ONCE (Actions tab -> Create signing key -> Run workflow).
+# It makes your release key and gives you a file with the 4 values to paste into
+# Settings -> Secrets and variables -> Actions. Keep that file and the key forever:
+# if you lose it you can never update the app for people who already installed it.
+# Only runs in a PRIVATE repository, because the result must not be public.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse in a public repository
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "::error::This repository is public. Make it private first (Settings -> General -> Danger Zone), then run this again."
+          exit 1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate key
+        run: |
+          PASS="$(openssl rand -hex 16)"
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore release.jks -storepass "$PASS" -keypass "$PASS" \
+            -alias pulse -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Pulse Music, O=Pulse, C=US"
+          {
+            echo "Add these 4 secrets in: Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo
+            echo "KEYSTORE_PASSWORD = $PASS"
+            echo "KEY_ALIAS         = pulse"
+            echo "KEY_PASSWORD      = $PASS"
+            echo
+            echo "KEYSTORE_BASE64   = (the whole contents of keystore.base64.txt, one long line)"
+          } > secrets.txt
+          base64 -w0 release.jks > keystore.base64.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-key-KEEP-PRIVATE
+          path: |
+            release.jks
+            keystore.base64.txt
+            secrets.txt
+          if-no-files-found: error
+          retention-days: 1
