@@ -7,6 +7,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -112,12 +130,13 @@ private val MediaItem.titleText: String get() = mediaMetadata.title?.toString().
 private val MediaItem.artistText: String get() = mediaMetadata.artist?.toString().orEmpty()
 
 @Composable
-fun Art(model: Any?, modifier: Modifier, radius: Dp = 8.dp) {
+fun Art(model: Any?, modifier: Modifier, radius: Dp = 10.dp) {
     Box(
-        modifier.clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier.clip(RoundedCornerShape(radius))
+            .background(Brush.verticalGradient(listOf(Color(0xFF5E7BFF), Color(0xFF4DA8FF)))),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxSize(0.4f))
+        Icon(Icons.Filled.MusicNote, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.fillMaxSize(0.6f))
         if (model != null) {
             AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -166,50 +185,113 @@ fun Root(vm: PlayerVM) {
 
 private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist
 
+private val HeaderBrush = Brush.linearGradient(
+    listOf(Color(0xFFE8731A), Color(0xFFE5235A), Color(0xFFA020C0), Color(0xFF3A1478), Color.Black)
+)
+
 @Composable
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var ascending by rememberSaveable { mutableStateOf(true) }
     var detail by remember { mutableStateOf<Detail?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
     var pickSong by remember { mutableStateOf<Song?>(null) }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
     BackHandler(enabled = !showPlayer && detail != null) { detail = null }
 
+    val q = query.trim().lowercase()
+    val visibleSongs = remember(vm.songs, q, ascending) {
+        val base = if (q.isEmpty()) vm.songs else vm.songs.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
+        }
+        if (ascending) base else base.reversed()
+    }
+
     Box(Modifier.fillMaxSize()) {
         Scaffold(
+            containerColor = Color.Black,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Column {
-                    if (vm.current != null) MiniPlayer(vm) { showPlayer = true }
-                    NavigationBar {
-                        val tabs = listOf("Songs" to Icons.Filled.MusicNote, "Albums" to Icons.Filled.Album, "Artists" to Icons.Filled.Person, "Playlists" to Icons.Filled.PlaylistPlay)
-                        tabs.forEachIndexed { i, t ->
-                            NavigationBarItem(
-                                selected = tab == i,
-                                onClick = { tab = i; detail = null; query = "" },
-                                icon = { Icon(t.second, null) },
-                                label = { Text(t.first) }
-                            )
-                        }
-                    }
+                Column(Modifier.navigationBarsPadding()) {
+                    if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
                 }
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
                 val d = detail
                 if (d != null) {
-                    DetailScreen(vm, d, onBack = { detail = null }, onAdd = { pickSong = it })
+                    Column(Modifier.statusBarsPadding().fillMaxSize()) {
+                        DetailScreen(vm, d, onBack = { detail = null }, onAdd = { pickSong = it })
+                    }
                 } else {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        placeholder = { Text("Search") },
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+                    // gradient header: title, search, tabs, play / shuffle / count / sort
+                    Column(Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().padding(bottom = 4.dp)) {
+                        if (searching) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                placeholder = { Text("Search") },
+                                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                                trailingIcon = {
+                                    IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Filled.Close, "Close search") }
+                                },
+                                shape = RoundedCornerShape(28.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        } else {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pulse", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Music", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f)).padding(horizontal = 12.dp, vertical = 3.dp)
+                                )
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                            listOf("Songs", "Albums", "Artists", "Playlists").forEachIndexed { i, name ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.clickable { tab = i; detail = null }.padding(vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        name, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                                        color = if (tab == i) Color.White else Color.White.copy(alpha = 0.55f)
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                                            .background(if (tab == i) Color.White else Color.Transparent)
+                                    )
+                                }
+                            }
+                        }
+                        if (tab == 0 && vm.songs.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.size(42.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape)
+                                        .clickable(enabled = visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0) },
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(Icons.Filled.PlayArrow, "Play all", tint = Color.White, modifier = Modifier.size(28.dp)) }
+                                Spacer(Modifier.width(14.dp))
+                                IconButton(onClick = { if (visibleSongs.isNotEmpty()) vm.shuffleAll(visibleSongs) }) {
+                                    Icon(Icons.Filled.Shuffle, "Shuffle", tint = Color.White, modifier = Modifier.size(28.dp))
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Text("${visibleSongs.size} Songs", fontSize = 18.sp, color = Color.White.copy(alpha = 0.6f))
+                                IconButton(onClick = { ascending = !ascending }) {
+                                    Icon(Icons.Filled.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                                }
+                            }
+                        }
+                    }
                     if (!vm.loaded) {
                         Text("Loading your music\u2026", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (vm.songs.isEmpty()) {
@@ -219,9 +301,8 @@ fun Shell(vm: PlayerVM) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        val q = query.trim().lowercase()
                         when (tab) {
-                            0 -> SongsTab(vm, q, onAdd = { pickSong = it })
+                            0 -> SongsTab(vm, visibleSongs, onAdd = { pickSong = it })
                             1 -> AlbumsTab(vm, q) { detail = Detail(0, it.toString()) }
                             2 -> ArtistsTab(vm, q) { detail = Detail(1, it) }
                             else -> PlaylistsTab(vm) { detail = Detail(2, it) }
@@ -240,6 +321,7 @@ fun Shell(vm: PlayerVM) {
         }
     }
 
+    if (showQueue) QueueDialog(vm) { showQueue = false }
     val song = pickSong
     if (song != null) AddToPlaylistDialog(vm, song) { pickSong = null }
 }
@@ -260,21 +342,23 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Art(song.artUri, Modifier.size(48.dp))
-        Spacer(Modifier.width(12.dp))
+        Art(song.artUri, Modifier.size(56.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp,
+                color = if (current) PulsePink else Color.White
             )
+            Spacer(Modifier.height(2.dp))
             Text(
-                song.artist + " \u00B7 " + fmt(song.durationMs), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
+                color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Box {
-            IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More") }
+            IconButton(onClick = { open = true }) {
+                Icon(Icons.Filled.MoreVert, "More", tint = if (current) PulsePink else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 menu.forEach { m ->
                     DropdownMenuItem(text = { Text(m.first) }, onClick = { open = false; m.second() })
@@ -297,16 +381,12 @@ private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
 }
 
 @Composable
-fun SongsTab(vm: PlayerVM, q: String, onAdd: (Song) -> Unit) {
-    val list = if (q.isEmpty()) vm.songs else vm.songs.filter {
-        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
-    }
+fun SongsTab(vm: PlayerVM, list: List<Song>, onAdd: (Song) -> Unit) {
     val currentId = vm.current?.mediaId
     if (list.isEmpty()) {
         Text("Nothing matches your search.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
     LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(list, i) }
@@ -470,21 +550,47 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
 // ---- mini player --------------------------------------------------------------------------------------
 
 @Composable
-fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit) {
+fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
     val item = vm.current ?: return
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(item.mediaMetadata.artworkUri, Modifier.size(44.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.titleText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(item.artistText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    val spin = rememberInfiniteTransition(label = "spin")
+    val angle by spin.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart),
+        label = "angle"
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(CircleShape).background(Color(0xFF222222)).clickable(onClick = onOpen)
+            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // spinning vinyl
+        Box(
+            Modifier.size(52.dp).rotate(if (vm.isPlaying) angle else 0f)
+                .clip(CircleShape).background(Color(0xFF0E0E0E)).border(2.dp, Color(0xFF3A3A3A), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
             }
-            IconButton(onClick = { vm.togglePlay() }) {
-                Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
-            }
-            IconButton(onClick = { vm.next() }) { Icon(Icons.Filled.SkipNext, "Next") }
         }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            item.titleText + " - " + item.artistText,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = 17.sp, color = Color.White
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.size(40.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(26.dp)
+            )
+        }
+        IconButton(onClick = onQueue) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White, modifier = Modifier.size(28.dp)) }
     }
 }
 
@@ -516,7 +622,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", modifier = Modifier.size(32.dp)) }
                 Text("Now playing", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
