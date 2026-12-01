@@ -1,1 +1,40 @@
+package com.pulse.music
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
+
+class MainActivity : ComponentActivity() {
+    private val vm: PlayerVM by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            PulseTheme {
+                Root(vm)
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // pick up songs added while the app was away
+        if (hasAudioPermission(this)) vm.refresh()
+    }
+}
+
+fun audioPermission(): String =
+    if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+fun hasAudioPermission(ctx: Context): Boolean =
+    ContextCompat.checkSelfPermission(ctx, audioPermission()) == PackageManager.PERMISSION_GRANTED
+
+fun requestedPermissions(): Array<String> =
+    if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)

@@ -1,0 +1,41 @@
+package com.pulse.music
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Playlists, kept on the phone. */
+class PlaylistStore(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("pulse_playlists", Context.MODE_PRIVATE)
+
+    fun load(): List<Playlist> {
+        val raw = sp.getString("all", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<Playlist>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val ids = o.getJSONArray("ids")
+                val list = ArrayList<Long>()
+                for (j in 0 until ids.length()) list.add(ids.getLong(j))
+                out.add(Playlist(o.getString("name"), list))
+            }
+            out
+        } catch (t: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun save(all: List<Playlist>) {
+        val arr = JSONArray()
+        for (p in all) {
+            val o = JSONObject()
+            o.put("name", p.name)
+            val ids = JSONArray()
+            for (id in p.ids) ids.put(id)
+            o.put("ids", ids)
+            arr.put(o)
+        }
+        sp.edit().putString("all", arr.toString()).apply()
+    }
+}

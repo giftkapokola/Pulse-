@@ -1,0 +1,215 @@
+package com.pulse.music
+
+import android.app.Application
+import android.content.ComponentName
+import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+class PlayerVM(app: Application) : AndroidViewModel(app) {
+
+    private val store = PlaylistStore(app)
+    private var byId: Map<Long, Song> = emptyMap()
+
+    // library
+    var songs by mutableStateOf<List<Song>>(emptyList()); private set
+    var albums by mutableStateOf<List<AlbumInfo>>(emptyList()); private set
+    var artists by mutableStateOf<List<ArtistInfo>>(emptyList()); private set
+    var loading by mutableStateOf(false); private set
+    var loaded by mutableStateOf(false); private set
+    var playlists by mutableStateOf(store.load()); private set
+
+    // player
+    private var controller: MediaController? = null
+    var current by mutableStateOf<MediaItem?>(null); private set
+    var isPlaying by mutableStateOf(false); private set
+    var shuffle by mutableStateOf(false); private set
+    var repeat by mutableStateOf(Player.REPEAT_MODE_OFF); private set
+    var queue by mutableStateOf<List<MediaItem>>(emptyList()); private set
+    var queueIndex by mutableStateOf(0); private set
+    var extras by mutableStateOf(Bundle.EMPTY); private set
+
+    init {
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val future = MediaController.Builder(app, token)
+            .setListener(object : MediaController.Listener {
+                override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                    this@PlayerVM.extras = extras
+                }
+            })
+            .buildAsync()
+        future.addListener({
+            try {
+                val c = future.get()
+                controller = c
+                c.addListener(object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        sync(c, events.contains(Player.EVENT_TIMELINE_CHANGED))
+                    }
+                })
+                sync(c, true)
+                extras = c.sessionExtras
+            } catch (t: Throwable) {
+                // the service could not be reached; the library still shows
+            }
+        }, ContextCompat.getMainExecutor(app))
+    }
+
+    private fun sync(c: MediaController, rebuildQueue: Boolean) {
+        current = c.currentMediaItem
+        isPlaying = c.isPlaying
+        shuffle = c.shuffleModeEnabled
+        repeat = c.repeatMode
+        queueIndex = c.currentMediaItemIndex
+        if (rebuildQueue) queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+    }
+
+    override fun onCleared() {
+        controller?.release()
+        controller = null
+        super.onCleared()
+    }
+
+    // ---- library ------------------------------------------------------------------------------
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { Library.load(getApplication()) }
+            byId = list.associateBy { it.id }
+            songs = list
+            albums = Library.albums(list)
+            artists = Library.artists(list)
+            loading = false
+            loaded = true
+        }
+    }
+
+    // ---- playback -----------------------------------------------------------------------------
+
+    fun play(list: List<Song>, index: Int) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.size - 1), 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun shuffleAll(list: List<Song>) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        c.shuffleModeEnabled = true
+        c.setMediaItems(list.map { it.toMediaItem() }, Random.nextInt(list.size), 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun playNext(song: Song) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) { play(listOf(song), 0); return }
+        c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
+        toast("Plays next")
+    }
+
+    fun addToQueue(song: Song) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) { play(listOf(song), 0); return }
+        c.addMediaItem(song.toMediaItem())
+        toast("Added to queue")
+    }
+
+    fun togglePlay() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.play()
+        }
+    }
+
+    fun next() { controller?.seekToNextMediaItem() }
+    fun previous() { controller?.seekToPrevious() }
+    fun seekTo(ms: Long) { controller?.seekTo(ms) }
+    fun skipTo(index: Int) { controller?.seekTo(index, 0L) }
+    fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
+    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+
+    fun cycleRepeat() {
+        val c = controller ?: return
+        c.repeatMode = when (c.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+
+    fun position(): Long = controller?.currentPosition ?: 0L
+
+    fun duration(): Long {
+        val d = controller?.duration ?: C.TIME_UNSET
+        return if (d < 0) 0L else d
+    }
+
+    // ---- sleep timer and equalizer (handled by the service) ----------------------------------------
+
+    private fun command(action: String, args: Bundle) {
+        controller?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
+    }
+
+    fun setSleep(minutes: Int) = command(PlaybackService.CMD_SLEEP, bundleOf("minutes" to minutes))
+    fun setEqOn(on: Boolean) = command(PlaybackService.CMD_EQ_ON, bundleOf("on" to on))
+    fun setEqBand(band: Int, level: Int) = command(PlaybackService.CMD_EQ_BAND, bundleOf("band" to band, "level" to level))
+    fun setEqPreset(preset: Int) = command(PlaybackService.CMD_EQ_PRESET, bundleOf("preset" to preset))
+
+    // ---- playlists ----------------------------------------------------------------------------
+
+    private fun savePlaylists(list: List<Playlist>) {
+        playlists = list
+        store.save(list)
+    }
+
+    fun createPlaylist(name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || playlists.any { it.name.equals(n, ignoreCase = true) }) return false
+        savePlaylists(playlists + Playlist(n, emptyList()))
+        return true
+    }
+
+    fun deletePlaylist(name: String) = savePlaylists(playlists.filter { it.name != name })
+
+    fun addToPlaylist(name: String, song: Song) {
+        savePlaylists(playlists.map {
+            if (it.name == name && !it.ids.contains(song.id)) Playlist(it.name, it.ids + song.id) else it
+        })
+        toast("Added to $name")
+    }
+
+    fun removeFromPlaylist(name: String, songId: Long) {
+        savePlaylists(playlists.map { if (it.name == name) Playlist(it.name, it.ids.filter { id -> id != songId }) else it })
+    }
+
+    fun playlistSongs(name: String): List<Song> {
+        val p = playlists.firstOrNull { it.name == name } ?: return emptyList()
+        return p.ids.mapNotNull { byId[it] }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(getApplication<Application>(), msg, Toast.LENGTH_SHORT).show()
+    }
+}
