@@ -14,15 +14,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # If the project is still inside a zip in the repo, unpack it.
+      # If the project is still inside a zip in the repo, unpack the newest zip.
       - name: Find the project
         id: proj
         run: |
           if [ ! -f app/build.gradle.kts ]; then
-            unzip -q "*.zip"
+            ZIP="$(ls -t *.zip | head -1)"
+            echo "Unpacking $ZIP"
+            unzip -q -o "$ZIP"
             echo "dir=PulseMusic" >> "$GITHUB_OUTPUT"
           else
             echo "dir=." >> "$GITHUB_OUTPUT"
+          fi
+
+      # Copies updated source files over the project, wherever they were uploaded in the repo.
+      - name: Apply updated source files
+        run: |
+          DIR="${{ steps.proj.outputs.dir }}"
+          DEST="$DIR/app/src/main/java/com/pulse/music"
+          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt; do
+            SRC="$(find . -name "$f" -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DEST/*" | head -1)"
+            if [ -n "$SRC" ]; then
+              cp -v "$SRC" "$DEST/$f"
+              echo "APPLIED $f from $SRC"
+            else
+              echo "No separate $f found, using the one already in the project"
+            fi
+          done
+          MAN="$(find . -name AndroidManifest.xml -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DIR/app/src/main/*" | head -1)"
+          if [ -n "$MAN" ]; then
+            cp -v "$MAN" "$DIR/app/src/main/AndroidManifest.xml"
+            echo "APPLIED AndroidManifest.xml from $MAN"
           fi
 
       - uses: actions/setup-java@v4
@@ -103,4 +125,3 @@ jobs:
           files: |
             PulseMusic.apk
             PulseMusic.aab
-            
