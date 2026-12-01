@@ -158,6 +158,8 @@ fun Art(model: Any?, modifier: Modifier, radius: Dp = 10.dp) {
 @Composable
 fun Root(vm: PlayerVM) {
     val ctx = LocalContext.current
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(vm.hideNav) { applyNavBar(rootView, vm.hideNav) }
     var granted by remember { mutableStateOf(hasAudioPermission(ctx)) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = hasAudioPermission(ctx)

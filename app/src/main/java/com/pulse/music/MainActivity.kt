@@ -28,6 +28,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyNavBar(window.decorView, vm.hideNav)
+    }
+
     override fun onStart() {
         super.onStart()
         // pick up songs added while the app was away

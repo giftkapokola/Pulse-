@@ -21,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.random.Random
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
@@ -53,6 +55,38 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var playedMs by mutableStateOf(prefs.playedMs); private set
 
     fun chooseStyle(i: Int) { style = i; prefs.style = i }
+
+    var hideNav by mutableStateOf(prefs.hideNav); private set
+    fun setHideNav(on: Boolean) { hideNav = on; prefs.hideNav = on }
+
+    // equalizer presets the user saved (name + one level per band)
+    var customPresets by mutableStateOf(loadCustomPresets()); private set
+
+    private fun loadCustomPresets(): List<Pair<String, List<Int>>> = try {
+        val arr = JSONArray(prefs.eqCustom)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val l = o.getJSONArray("levels")
+            o.getString("name") to (0 until l.length()).map { l.getInt(it) }
+        }
+    } catch (t: Throwable) { emptyList() }
+
+    private fun storeCustomPresets(list: List<Pair<String, List<Int>>>) {
+        customPresets = list
+        val arr = JSONArray()
+        for ((n, lv) in list) {
+            val o = JSONObject()
+            o.put("name", n)
+            o.put("levels", JSONArray(lv))
+            arr.put(o)
+        }
+        prefs.eqCustom = arr.toString()
+    }
+
+    fun saveCustomPreset(name: String, levels: List<Int>) =
+        storeCustomPresets(customPresets.filter { !it.first.equals(name, ignoreCase = true) } + (name to levels))
+
+    fun deleteCustomPreset(name: String) = storeCustomPresets(customPresets.filter { it.first != name })
 
     init {
         // count the time music is actually playing (saved every 10 seconds)
@@ -199,6 +233,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun setEqOn(on: Boolean) = command(PlaybackService.CMD_EQ_ON, bundleOf("on" to on))
     fun setEqBand(band: Int, level: Int) = command(PlaybackService.CMD_EQ_BAND, bundleOf("band" to band, "level" to level))
     fun setEqPreset(preset: Int) = command(PlaybackService.CMD_EQ_PRESET, bundleOf("preset" to preset))
+    fun setFx(key: String, value: Int) = command(PlaybackService.CMD_FX, bundleOf("key" to key, "value" to value))
+
+    fun applyCustomPreset(levels: List<Int>) {
+        setEqOn(true)
+        levels.forEachIndexed { i, l -> setEqBand(i, l) }
+    }
+
+    fun resetEq() {
+        val n = extras.getInt("eq_bands", 0)
+        for (i in 0 until n) setEqBand(i, 0)
+    }
 
     // ---- playlists ----------------------------------------------------------------------------
 

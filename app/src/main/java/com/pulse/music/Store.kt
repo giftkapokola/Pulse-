@@ -52,6 +52,12 @@ class Prefs(ctx: Context) {
     var style: Int
         get() = sp.getInt("style", 0)
         set(v) { sp.edit().putInt("style", v).apply() }
+    var hideNav: Boolean
+        get() = sp.getBoolean("hide_nav", false)
+        set(v) { sp.edit().putBoolean("hide_nav", v).apply() }
+    var eqCustom: String
+        get() = sp.getString("eq_custom", "[]") ?: "[]"
+        set(v) { sp.edit().putString("eq_custom", v).apply() }
     var playedMs: Long
         get() = sp.getLong("played_ms", 0L)
         set(v) { sp.edit().putLong("played_ms", v).apply() }

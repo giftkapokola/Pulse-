@@ -1,7 +1,17 @@
 package com.pulse.music
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,7 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.*
@@ -19,40 +29,50 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
 
-@Composable
-private fun SettingLine(title: String, body: String, status: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
-            Text(status, color = if (status == "ON") PulsePink else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-        Text(body, color = Color.Gray, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
+/** Hides (or shows) the system navigation bar. Swiping from the bottom brings it back for a moment. */
+fun applyNavBar(view: View, hide: Boolean) {
+    var c: Context = view.context
+    while (c is ContextWrapper && c !is Activity) c = c.baseContext
+    val w = (c as? Activity)?.window ?: return
+    val ctl = WindowCompat.getInsetsController(w, view)
+    if (hide) {
+        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(WindowInsetsCompat.Type.navigationBars())
+    } else {
+        ctl.show(WindowInsetsCompat.Type.navigationBars())
     }
 }
 
-
-// ---- full-screen pages ---------------------------------------------------------------------------------
+// ---- shared page pieces --------------------------------------------------------------------------------
 
 @Composable
 private fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val (wash, fade) = headerBrushes(vm.style)
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(
-            Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(start = 4.dp, top = 8.dp, bottom = 22.dp),
+            Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -74,20 +94,129 @@ private fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnS
     )
 }
 
+private val HairLine = Color.White.copy(alpha = 0.08f)
+
+@Composable
+private fun pinkSlider() = SliderDefaults.colors(
+    thumbColor = PulsePink, activeTrackColor = PulsePink, inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+    disabledThumbColor = Color.Gray, disabledActiveTrackColor = Color.Gray, disabledInactiveTrackColor = Color.White.copy(alpha = 0.1f)
+)
+
+@Composable
+private fun pinkSwitch() = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+
+/** A slider that sends its value to the player while you drag, and follows the player's value otherwise. */
+@Composable
+private fun LiveSlider(value: Int, max: Int, enabled: Boolean, steps: Int = 0, onValue: (Int) -> Unit) {
+    var v by remember { mutableFloatStateOf(value.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(value) { if (!dragging) v = value.toFloat() }
+    Slider(
+        value = v,
+        onValueChange = { dragging = true; v = it; onValue(it.roundToInt()) },
+        onValueChangeFinished = { dragging = false; onValue(v.roundToInt()) },
+        valueRange = 0f..max.toFloat(), steps = steps, enabled = enabled, colors = pinkSlider()
+    )
+}
+
+@Composable
+private fun SwitchRow(title: String, body: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(body, color = Color.Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 3.dp, end = 12.dp))
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, colors = pinkSwitch())
+    }
+}
+
+// ---- settings ------------------------------------------------------------------------------------------
+
 @Composable
 fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    PageFrame(vm, "Settings", onBack) {
+    val ex = vm.extras
+    val xfade = ex.getInt("fx_xfade", 0)
+
+    val pm = remember { ctx.getSystemService(Context.POWER_SERVICE) as PowerManager }
+    var unrestricted by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    LaunchedEffect(Unit) {
+        while (true) { unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName); delay(800) }
+    }
+
+    PageFrame(vm, "Playback Setting", onBack) {
         PageCard {
-            SettingLine("Background playback", "Music continues when the app is in the background.", "ON")
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            SettingLine("Media notification", "Android provides playback controls in the notification shade.", "SYSTEM")
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            SettingLine("Audio focus", "Playback responds to audio interruptions from other apps.", "ON")
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            SettingLine("Crossfade", "Not yet supported by the current playback engine.", "COMING SOON")
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            SettingLine("Volume normalization", "Not yet supported by the current playback engine.", "COMING SOON")
+            Column(Modifier.padding(vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Crossfade", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text(if (xfade == 0) "Off" else "${xfade}s", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    "Fades the end of a song out and the next one in.",
+                    color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp)
+                )
+                LiveSlider(xfade, 12, true, steps = 11) { vm.setFx("xfade", it) }
+                Row(Modifier.fillMaxWidth()) {
+                    Text("0s", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("12s", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+            HorizontalDivider(color = HairLine)
+
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    try {
+                        if (unrestricted) ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        else ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+                    } catch (t: Throwable) {
+                        try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) { }
+                    }
+                }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Background permission", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (unrestricted) "Allowed. Android will not stop your music in the background."
+                        else "Tap to stop Android from interrupting your music in the background.",
+                        color = Color.Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 3.dp, end = 12.dp)
+                    )
+                }
+                Text(if (unrestricted) "✓" else "Allow", color = PulsePink, fontSize = if (unrestricted) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Simultaneous playback", "Keep playing while other apps make sound, instead of pausing for them.",
+                ex.getInt("fx_focus", 0) == 1
+            ) { vm.setFx("focus", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Pause when headphones unplug", "Stops the music when headphones or Bluetooth disconnect.",
+                ex.getInt("fx_noisy", 1) == 1
+            ) { vm.setFx("noisy", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Skip silence", "Jumps over silent gaps at the start, middle and end of songs.",
+                ex.getInt("fx_skip", 0) == 1
+            ) { vm.setFx("skip", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Hide system navigation", "Cleans up the pages. Swipe up from the bottom to show the bar.",
+                vm.hideNav
+            ) { vm.setHideNav(it) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Volume normalization", "Evens out the loudness of quiet and loud songs.",
+                ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
+            ) { vm.setFx("norm", if (it) 1 else 0) }
         }
         Spacer(Modifier.height(16.dp))
         PageCard {
@@ -97,16 +226,14 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
                 }.padding(vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Open system app settings", Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
+                Text("App info and permissions", Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
             }
         }
-        Text(
-            "Advanced options are shown as unavailable until their audio-engine support is implemented.",
-            color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, start = 4.dp)
-        )
     }
 }
+
+// ---- about ---------------------------------------------------------------------------------------------
 
 @Composable
 fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
@@ -145,9 +272,135 @@ fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
     }
 }
 
+
+// ---- equalizer -----------------------------------------------------------------------------------------
+
+private val ReverbNames = listOf("Off", "Small room", "Medium room", "Large room", "Medium hall", "Large hall", "Plate")
+
+@Composable
+private fun EqTabs(tab: Int, onTab: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) {
+        listOf("Equalizer", "Effects", "Presets").forEachIndexed { i, label ->
+            Column(Modifier.clickable { onTab(i) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, color = if (tab == i) PulsePink else Color.Gray, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.width(36.dp).height(3.dp).clip(CircleShape).background(if (tab == i) PulsePink else Color.Transparent))
+            }
+        }
+    }
+}
+
+/** Smooth curve of the current band levels. */
+@Composable
+private fun EqCurve(levels: List<Int>, minL: Int, maxL: Int, modifier: Modifier) {
+    Canvas(modifier) {
+        val n = levels.size
+        if (n < 2) return@Canvas
+        val range = (maxL - minL).coerceAtLeast(1).toFloat()
+        val w = size.width
+        val h = size.height
+        fun xAt(i: Int) = w * (i + 0.5f) / n
+        fun yAt(l: Int) = h - (l - minL) / range * h
+        drawLine(Color.White.copy(alpha = 0.15f), Offset(0f, yAt(0)), Offset(w, yAt(0)), strokeWidth = 1.dp.toPx())
+        val line = Path()
+        line.moveTo(xAt(0), yAt(levels[0]))
+        for (i in 1 until n) {
+            val mx = (xAt(i - 1) + xAt(i)) / 2f
+            line.cubicTo(mx, yAt(levels[i - 1]), mx, yAt(levels[i]), xAt(i), yAt(levels[i]))
+        }
+        val fill = Path()
+        fill.addPath(line)
+        fill.lineTo(xAt(n - 1), h)
+        fill.lineTo(xAt(0), h)
+        fill.close()
+        drawPath(fill, Brush.verticalGradient(listOf(PulsePink.copy(alpha = 0.35f), Color.Transparent)))
+        drawPath(line, PulsePink, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+/** One vertical band slider: drag up to boost, down to cut. */
+@Composable
+private fun BandSlider(level: Int, minL: Int, maxL: Int, enabled: Boolean, modifier: Modifier, onChange: (Int) -> Unit) {
+    var drag by remember { mutableStateOf<Int?>(null) }
+    val shown = drag ?: level
+    val range = (maxL - minL).coerceAtLeast(1)
+    Box(
+        modifier.pointerInput(enabled, minL, maxL) {
+            if (!enabled) return@pointerInput
+            val padPx = 12.dp.toPx()
+            fun toLevel(y: Float): Int {
+                val f = 1f - ((y - padPx) / (size.height - 2 * padPx)).coerceIn(0f, 1f)
+                return (minL + f * range).roundToInt()
+            }
+            detectVerticalDragGestures(
+                onDragStart = { o -> val l = toLevel(o.y); drag = l; onChange(l) },
+                onDragEnd = { drag = null },
+                onDragCancel = { drag = null }
+            ) { change, _ ->
+                change.consume()
+                val l = toLevel(change.position.y)
+                drag = l
+                onChange(l)
+            }
+        }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val pad = 12.dp.toPx()
+            val top = pad
+            val bot = size.height - pad
+            fun yOf(l: Int) = bot - (l - minL).toFloat() / range * (bot - top)
+            val y0 = yOf(0)
+            val y = yOf(shown)
+            val accent = if (enabled) PulsePink else Color.Gray
+            drawLine(Color.White.copy(alpha = 0.15f), Offset(cx, top), Offset(cx, bot), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(accent, Offset(cx, y0), Offset(cx, y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.3f), Offset(cx - 14.dp.toPx(), y0), Offset(cx + 14.dp.toPx(), y0), strokeWidth = 1.dp.toPx())
+            drawCircle(accent, 9.dp.toPx(), Offset(cx, y))
+        }
+    }
+}
+
+@Composable
+private fun FxSlider(title: String, body: String, value: Int, max: Int, ok: Boolean, label: (Int) -> String, onValue: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(if (ok) label(value) else "Not on this device", color = if (ok) PulsePink else Color.Gray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(body, color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
+        LiveSlider(value, max, ok, onValue = onValue)
+    }
+}
+
+@Composable
+private fun Chip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text,
+        Modifier.clip(CircleShape)
+            .background(if (selected) PulsePink else Color(0xFF252525))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        color = if (selected) Color.White else if (enabled) Color.White else Color.Gray, fontSize = 13.sp
+    )
+}
+
+@Composable
+private fun SavePresetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save preset") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Preset name") }) },
+        confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim()) }) { Text("Save", color = PulsePink) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 @Composable
 fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
     val ex = vm.extras
     val bands = ex.getInt("eq_bands", 0)
     val freqs = ex.getIntArray("eq_freqs")
@@ -156,81 +409,132 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
     val maxL = ex.getInt("eq_max", 1500)
     val presets = ex.getStringArray("eq_presets") ?: emptyArray()
     val on = ex.getBoolean("eq_on", false)
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = PulsePink, activeTrackColor = PulsePink, inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-    )
+    val eqReady = bands > 0 && freqs != null && levels != null
 
-    PageFrame(vm, "Equalizer & sound effects", onBack) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)) {
-            listOf("Equalizer", "Sound Effects").forEachIndexed { i, label ->
-                Column(Modifier.clickable { tab = i }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, color = if (tab == i) PulsePink else Color.Gray, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.width(42.dp).height(3.dp).clip(CircleShape).background(if (tab == i) PulsePink else Color.Transparent))
-                }
-            }
-        }
-        if (bands == 0 || freqs == null) {
-            PageCard {
-                Text(
-                    "The device equalizer is unavailable. Start playing a song and reopen this screen.",
-                    color = Color.Gray, modifier = Modifier.padding(vertical = 16.dp)
-                )
-            }
-        } else if (tab == 0) {
-            PageCard {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Apply Setting", Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    Switch(
-                        checked = on, onCheckedChange = { vm.setEqOn(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
-                    )
-                }
-            }
-            if (presets.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presets.forEachIndexed { i, name ->
-                        Text(
-                            name,
-                            Modifier.clip(CircleShape).background(Color(0xFF252525)).clickable(enabled = on) { vm.setEqPreset(i) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            color = if (on) Color.White else Color.Gray, fontSize = 13.sp
-                        )
+    PageFrame(vm, "Equalizer", onBack) {
+        EqTabs(tab) { tab = it }
+
+        if (tab == 0) {
+            if (!eqReady) {
+                PageCard { Text("The equalizer is unavailable. Start playing a song, then reopen this screen.", color = Color.Gray, modifier = Modifier.padding(vertical = 16.dp)) }
+            } else {
+                PageCard {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Apply Setting", Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        Switch(checked = on, onCheckedChange = { vm.setEqOn(it) }, colors = pinkSwitch())
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                PageCard {
+                    Spacer(Modifier.height(10.dp))
+                    EqCurve(levels!!.toList(), minL, maxL, Modifier.fillMaxWidth().height(90.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        for (b in 0 until bands) {
+                            val lv = levels.getOrElse(b) { 0 }
+                            val hz = freqs!!.getOrElse(b) { 0 }
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(String.format(Locale.US, "%+.0f", lv / 100.0), color = Color.White, fontSize = 12.sp)
+                                BandSlider(lv, minL, maxL, on, Modifier.height(190.dp).width(44.dp)) { vm.setEqBand(b, it) }
+                                Text(
+                                    if (hz >= 1000) (if (hz % 1000 == 0) "${hz / 1000}k" else String.format(Locale.US, "%.1fk", hz / 1000.0)) else "$hz",
+                                    color = Color.Gray, fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                    Text("dB per band", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp).align(Alignment.CenterHorizontally))
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presets.forEachIndexed { i, name -> Chip(name, false, on) { vm.setEqPreset(i) } }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { vm.resetEq() }, enabled = on) { Text("Reset to flat") }
+                    Button(
+                        onClick = { saving = true }, enabled = on,
+                        colors = ButtonDefaults.buttonColors(containerColor = PulsePink, contentColor = Color.White)
+                    ) { Text("Save as preset") }
+                }
+                if (!on) Text("Turn on Apply Setting to change the bands.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+            }
+        } else if (tab == 1) {
+            PageCard {
+                FxSlider(
+                    "Bass boost", "Adds weight to low frequencies.",
+                    ex.getInt("fx_bass", 0), 1000, ex.getBoolean("fx_bass_ok", false), { "${it / 10}%" }
+                ) { vm.setFx("bass", it) }
+                HorizontalDivider(color = HairLine)
+                FxSlider(
+                    "Surround (virtualizer)", "Makes the sound wider, best with headphones.",
+                    ex.getInt("fx_virt", 0), 1000, ex.getBoolean("fx_virt_ok", false), { "${it / 10}%" }
+                ) { vm.setFx("virt", it) }
+                HorizontalDivider(color = HairLine)
+                FxSlider(
+                    "Loudness boost", "Raises the overall volume of quiet songs.",
+                    ex.getInt("fx_loud", 0), 1000, ex.getBoolean("fx_loud_ok", false), { String.format(Locale.US, "+%.1f dB", it / 100.0) }
+                ) { vm.setFx("loud", it) }
             }
             Spacer(Modifier.height(12.dp))
             PageCard {
-                for (b in 0 until bands) {
-                    val hz = freqs.getOrNull(b) ?: 0
-                    val label = if (hz >= 1000) String.format(Locale.US, "%.1f kHz", hz / 1000.0) else "$hz Hz"
-                    val level = levels?.getOrNull(b) ?: 0
-                    Spacer(Modifier.height(8.dp))
+                val reverbOk = ex.getBoolean("fx_reverb_ok", false)
+                Column(Modifier.padding(vertical = 12.dp)) {
                     Row {
-                        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 14.sp)
-                        Text(String.format(Locale.US, "%+.1f dB", level / 100.0), color = Color.Gray, fontSize = 13.sp)
+                        Text("Reverb", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        if (!reverbOk) Text("Not on this device", color = Color.Gray, fontSize = 13.sp)
                     }
-                    Slider(
-                        value = level.toFloat().coerceIn(minL.toFloat(), maxL.toFloat()),
-                        onValueChange = { vm.setEqBand(b, it.toInt()) },
-                        valueRange = minL.toFloat()..maxL.toFloat(),
-                        enabled = on, colors = sliderColors
-                    )
+                    Text("Adds the feel of a room or hall.", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
+                    val cur = ex.getInt("fx_reverb", 0)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReverbNames.forEachIndexed { i, n -> Chip(n, cur == i, reverbOk) { vm.setFx("reverb", i) } }
+                    }
                 }
             }
+            Text(
+                "Effects work while a song is playing and are independent of the equalizer switch.",
+                color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, start = 4.dp)
+            )
         } else {
-            presets.forEachIndexed { i, name ->
+            if (presets.isNotEmpty()) {
+                Text("Built-in", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                presets.forEachIndexed { i, name ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Equalizer, null, tint = Color.LightGray, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(12.dp)); Text(name, Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
+                        TextButton(onClick = { vm.setEqOn(true); vm.setEqPreset(i) }) { Text("Apply", color = PulsePink) }
+                    }
+                }
+            } else {
+                PageCard { Text("Start playing a song to load the built-in presets.", color = Color.Gray, modifier = Modifier.padding(vertical = 16.dp)) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Your presets", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            if (vm.customPresets.isEmpty()) {
+                PageCard { Text("None yet. Set the bands you like on the Equalizer tab, then tap Save as preset.", color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(vertical = 14.dp)) }
+            }
+            vm.customPresets.forEach { (name, lv) ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(14.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Equalizer, null, tint = Color.LightGray, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Filled.Equalizer, null, tint = PulsePink, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(12.dp)); Text(name, Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
-                    TextButton(onClick = { vm.setEqOn(true); vm.setEqPreset(i) }) { Text("Apply", color = PulsePink) }
+                    TextButton(onClick = { if (lv.size == bands) vm.applyCustomPreset(lv) }, enabled = lv.size == bands) { Text("Apply", color = PulsePink) }
+                    IconButton(onClick = { vm.deleteCustomPreset(name) }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.Gray) }
                 }
             }
         }
+    }
+
+    if (saving) {
+        SavePresetDialog(
+            onSave = { name -> vm.saveCustomPreset(name, levels?.toList() ?: emptyList()); saving = false; tab = 2 },
+            onDismiss = { saving = false }
+        )
     }
 }
 

@@ -87,21 +87,21 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // gradient top: back, avatar, name
-        Column(Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(bottom = 28.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(bottom = 10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-                Text("Me", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Me", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(84.dp).border(3.dp, Color.White, CircleShape).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)),
+                    Modifier.size(60.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)),
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(52.dp)) }
-                Spacer(Modifier.width(18.dp))
+                ) { Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+                Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("Pulse Music", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text("${vm.songs.size} songs on this phone", fontSize = 14.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text("Pulse Music", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(2.dp))
+                    Text("${vm.songs.size} songs on this phone", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                 }
             }
         }

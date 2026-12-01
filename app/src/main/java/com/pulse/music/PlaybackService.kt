@@ -3,7 +3,13 @@ package com.pulse.music
 import android.content.ContentUris
 import android.content.Intent
 import android.content.SharedPreferences
+import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -39,6 +45,7 @@ class PlaybackService : MediaSessionService() {
         const val CMD_EQ_ON = "pulse.eq.on"
         const val CMD_EQ_BAND = "pulse.eq.band"
         const val CMD_EQ_PRESET = "pulse.eq.preset"
+        const val CMD_FX = "pulse.fx"
     }
 
     private var mediaSession: MediaSession? = null
@@ -50,6 +57,37 @@ class PlaybackService : MediaSessionService() {
     private var eq: Equalizer? = null
     private var eqOn = false
     private var errorStreak = 0
+
+    // sound effects and playback settings
+    private var bass: BassBoost? = null
+    private var virt: Virtualizer? = null
+    private var loud: LoudnessEnhancer? = null
+    private var reverb: PresetReverb? = null
+    private var dyn: DynamicsProcessing? = null
+    private var fxSession = 0
+    private lateinit var audioAttrs: AudioAttributes
+    private fun fx(key: String, def: Int = 0) = prefs.getInt("fx_$key", def)
+
+    /** Crossfade: the end of a song fades out and the next one fades in. */
+    private val fadeRun = object : Runnable {
+        override fun run() {
+            val sec = fx("xfade")
+            if (sec <= 0) { player.volume = 1f; return }
+            if (player.isPlaying) {
+                val dur = player.duration
+                val pos = player.currentPosition
+                var vol = 1f
+                if (dur != C.TIME_UNSET && dur > 0) {
+                    val fade = minOf(sec * 500L, dur / 3).coerceAtLeast(300L)
+                    val fin = (pos.toFloat() / fade).coerceIn(0f, 1f)
+                    val fout = ((dur - pos).toFloat() / fade).coerceIn(0f, 1f)
+                    vol = minOf(fin, fout)
+                }
+                player.volume = vol
+            }
+            handler.postDelayed(this, 100L)
+        }
+    }
 
     private val sleepRun = Runnable {
         sleepEnd = 0L
@@ -71,14 +109,14 @@ class PlaybackService : MediaSessionService() {
         prefs = getSharedPreferences("pulse_state", MODE_PRIVATE)
         eqOn = prefs.getBoolean("eq_on", false)
 
+        audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true
-            )
-            .setHandleAudioBecomingNoisy(true)
+            .setAudioAttributes(audioAttrs, fx("focus") == 0)
+            .setHandleAudioBecomingNoisy(fx("noisy", 1) == 1)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.setSkipSilenceEnabled(fx("skip") == 1)
+        if (fx("xfade") > 0) handler.post(fadeRun)
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -146,6 +184,7 @@ class PlaybackService : MediaSessionService() {
         saveState()
         eq?.release()
         eq = null
+        releaseFx()
         mediaSession?.run {
             player.release()
             release()
@@ -163,6 +202,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand(CMD_EQ_ON, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_BAND, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_PRESET, Bundle.EMPTY))
+                .add(SessionCommand(CMD_FX, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(cmds)
@@ -221,6 +261,7 @@ class PlaybackService : MediaSessionService() {
                         publish()
                     }
                 }
+                CMD_FX -> setFx(args.getString("key") ?: "", args.getInt("value", 0))
                 CMD_EQ_PRESET -> {
                     val preset = args.getInt("preset", -1)
                     val e = eq
@@ -238,6 +279,8 @@ class PlaybackService : MediaSessionService() {
     // ---- equalizer --------------------------------------------------------------------------------
 
     private fun setupEq(sessionId: Int) {
+        fxSession = sessionId
+        setupFx()
         try { eq?.release() } catch (t: Throwable) { /* ignore */ }
         eq = null
         if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
@@ -261,6 +304,74 @@ class PlaybackService : MediaSessionService() {
         publish()
     }
 
+    // ---- sound effects (bass, surround, loudness, reverb, normalization) ---------------------------
+
+    private fun releaseFx() {
+        try { bass?.release() } catch (t: Throwable) { }
+        try { virt?.release() } catch (t: Throwable) { }
+        try { loud?.release() } catch (t: Throwable) { }
+        try { reverb?.release() } catch (t: Throwable) { }
+        try { dyn?.release() } catch (t: Throwable) { }
+        bass = null; virt = null; loud = null; reverb = null; dyn = null
+    }
+
+    private fun setupFx() {
+        releaseFx()
+        val id = fxSession
+        if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return
+        try { bass = BassBoost(0, id) } catch (t: Throwable) { bass = null }
+        try { virt = Virtualizer(0, id) } catch (t: Throwable) { virt = null }
+        try { loud = LoudnessEnhancer(id) } catch (t: Throwable) { loud = null }
+        try { reverb = PresetReverb(0, id) } catch (t: Throwable) { reverb = null }
+        applyFx()
+    }
+
+    private fun applyFx() {
+        try { bass?.let { it.setStrength(fx("bass").toShort()); it.enabled = fx("bass") > 0 } } catch (t: Throwable) { }
+        try { virt?.let { it.setStrength(fx("virt").toShort()); it.enabled = fx("virt") > 0 } } catch (t: Throwable) { }
+        try { loud?.let { it.setTargetGain(fx("loud")); it.enabled = fx("loud") > 0 } } catch (t: Throwable) { }
+        try { reverb?.let { it.preset = fx("reverb").toShort(); it.enabled = fx("reverb") > 0 } } catch (t: Throwable) { }
+        applyNorm()
+    }
+
+    /** Volume normalization: lifts quiet songs and limits loud ones so they sit at a similar level. */
+    private fun applyNorm() {
+        try { dyn?.release() } catch (t: Throwable) { }
+        dyn = null
+        if (fx("norm") == 0 || Build.VERSION.SDK_INT < 28) return
+        val id = fxSession
+        if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return
+        try {
+            val cfg = DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2, false, 0, false, 0, false, 0, true
+            ).build()
+            val d = DynamicsProcessing(0, id, cfg)
+            d.setInputGainAllChannelsTo(4f)
+            d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 80f, 10f, -2f, 0f))
+            d.enabled = true
+            dyn = d
+        } catch (t: Throwable) {
+            dyn = null
+        }
+    }
+
+    private fun setFx(key: String, value: Int) {
+        if (key.isEmpty()) return
+        prefs.edit().putInt("fx_$key", value).apply()
+        when (key) {
+            "focus" -> player.setAudioAttributes(audioAttrs, value == 0)
+            "noisy" -> player.setHandleAudioBecomingNoisy(value == 1)
+            "skip" -> player.setSkipSilenceEnabled(value == 1)
+            "xfade" -> {
+                handler.removeCallbacks(fadeRun)
+                if (value > 0) handler.post(fadeRun) else player.volume = 1f
+            }
+            "norm" -> applyNorm()
+            else -> applyFx()
+        }
+        publish()
+    }
+
     private fun saveEqLevels() {
         val e = eq ?: return
         val sb = StringBuilder()
@@ -276,6 +387,13 @@ class PlaybackService : MediaSessionService() {
         val b = Bundle()
         b.putLong("sleep_end", sleepEnd)
         b.putBoolean("eq_on", eqOn)
+        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip")) b.putInt("fx_$k", fx(k))
+        b.putInt("fx_noisy", fx("noisy", 1))
+        b.putBoolean("fx_bass_ok", bass != null)
+        b.putBoolean("fx_virt_ok", virt != null)
+        b.putBoolean("fx_loud_ok", loud != null)
+        b.putBoolean("fx_reverb_ok", reverb != null)
+        b.putBoolean("fx_norm_ok", Build.VERSION.SDK_INT >= 28)
         val e = eq
         if (e != null) {
             try {
