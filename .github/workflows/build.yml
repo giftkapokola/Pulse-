@@ -62,7 +62,21 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease bundleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      # If the build fails, show the real error (the Kotlin 'e:' lines) at the top of the run page.
+      - name: Show the real error
+        if: failure()
+        run: |
+          {
+            echo "### Build errors"
+            echo '```'
+            grep -E '^e: |What went wrong|Execution failed|Error:' -A4 build.log | head -80 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^e: ' build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done || true
 
       - name: Name the APK
         run: |
