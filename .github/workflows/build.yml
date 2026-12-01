@@ -36,6 +36,7 @@ jobs:
 
       # Uses your own key if you added the KEYSTORE_* secrets, otherwise makes a throwaway one.
       - name: Prepare signing key
+        id: key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           S_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -46,7 +47,9 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
             PASS="$S_PASS"; ALIAS="$S_ALIAS"; KEYPASS="${S_KEYPASS:-$S_PASS}"
+            echo "own_key=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::No signing key secrets found. Using a throwaway key: this APK will NOT install over an earlier build. Run the 'Create signing key' workflow once and add the secrets (see README)."
             PASS="pulsemusic"; ALIAS="pulse"; KEYPASS="pulsemusic"
             keytool -genkeypair -v -keystore "$KS" -storepass "$PASS" -keypass "$KEYPASS" \
               -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
@@ -59,21 +62,31 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
 
       - name: Name the APK
         run: |
           cp "${{ steps.proj.outputs.dir }}"/app/build/outputs/apk/release/*.apk PulseMusic.apk
-          ls -la PulseMusic.apk
+          cp "${{ steps.proj.outputs.dir }}"/app/build/outputs/bundle/release/*.aab PulseMusic.aab
+          ls -la PulseMusic.apk PulseMusic.aab
 
       - uses: actions/upload-artifact@v4
         with:
           name: PulseMusic-release-apk
           path: PulseMusic.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseMusic-release-aab
+          path: PulseMusic.aab
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Pulse Music v1.0.${{ github.run_number }}
-          files: PulseMusic.apk
+          prerelease: ${{ steps.key.outputs.own_key != 'true' }}
+          files: |
+            PulseMusic.apk
+            PulseMusic.aab
+            
