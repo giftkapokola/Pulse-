@@ -52,6 +52,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -206,6 +214,22 @@ fun Shell(vm: PlayerVM) {
     BackHandler(enabled = !showPlayer && !showMe && detail != null) { detailKind = -1 }
     val (washBrush, fadeBrush) = headerBrushes(vm.style)
 
+    val songsState = rememberLazyListState()
+    var controlsShown by remember { mutableStateOf(true) }
+    val atTop by remember {
+        derivedStateOf { songsState.firstVisibleItemIndex == 0 && songsState.firstVisibleItemScrollOffset == 0 }
+    }
+    LaunchedEffect(atTop) { if (atTop) controlsShown = true }
+    val hideOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -8f) controlsShown = false      // scrolling down the list
+                else if (available.y > 8f) controlsShown = true   // scrolling back up
+                return Offset.Zero
+            }
+        }
+    }
+
     val q = query.trim().lowercase()
     val visibleSongs = remember(vm.songs, q, ascending) {
         val base = if (q.isEmpty()) vm.songs else vm.songs.filter {
@@ -224,7 +248,7 @@ fun Shell(vm: PlayerVM) {
                 }
             }
         ) { pad ->
-            Column(Modifier.padding(pad).fillMaxSize()) {
+            Column(Modifier.padding(pad).fillMaxSize().nestedScroll(hideOnScroll)) {
                 val d = detail
                 if (showMe) {
                     MeScreen(vm, onBack = { showMe = false })
@@ -279,7 +303,10 @@ fun Shell(vm: PlayerVM) {
                                 }
                             }
                         }
-                        if (tab == 0 && vm.songs.isNotEmpty()) {
+                        AnimatedVisibility(
+                            visible = tab == 0 && vm.songs.isNotEmpty() && controlsShown,
+                            enter = expandVertically(), exit = shrinkVertically()
+                        ) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier.size(42.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape)
@@ -308,7 +335,7 @@ fun Shell(vm: PlayerVM) {
                         )
                     } else {
                         when (tab) {
-                            0 -> SongsTab(vm, visibleSongs, onAdd = { pickSong = it })
+                            0 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                             1 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
                             2 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
                             else -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
@@ -387,13 +414,13 @@ private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
 }
 
 @Composable
-fun SongsTab(vm: PlayerVM, list: List<Song>, onAdd: (Song) -> Unit) {
+fun SongsTab(vm: PlayerVM, list: List<Song>, state: LazyListState, onAdd: (Song) -> Unit) {
     val currentId = vm.current?.mediaId
     if (list.isEmpty()) {
         Text("Nothing matches your search.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = state) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(list, i) }
         }
@@ -545,7 +572,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
         return
     }
     PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = state) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
             val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>("Remove from playlist" to { vm.removeFromPlaylist(d.key, s) }) else emptyList()
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd, extra)) { vm.play(list, i) }
@@ -678,8 +705,14 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     }
 
     if (showQueue) QueueDialog(vm) { showQueue = false }
-    if (showSleep) SleepDialog(vm, sleepLeft > 0) { showSleep = false }
-    if (showEq) EqDialog(vm) { showEq = false }
+    if (showSleep) {
+        BackHandler { showSleep = false }
+        Surface(Modifier.fillMaxSize(), color = Color.Black) { SleepTimerPage(vm, sleepLeft > 0) { showSleep = false } }
+    }
+    if (showEq) {
+        BackHandler { showEq = false }
+        Surface(Modifier.fillMaxSize(), color = Color.Black) { EqualizerPage(vm) { showEq = false } }
+    }
 }
 
 @Composable
@@ -700,87 +733,6 @@ fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
                             Text(m.artistText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { vm.removeFromQueue(i) }) { Icon(Icons.Filled.Close, "Remove from queue") }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } }
-    )
-}
-
-@Composable
-fun SleepDialog(vm: PlayerVM, active: Boolean, onDone: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("Sleep timer") },
-        text = {
-            Column {
-                listOf(15, 30, 45, 60, 90).forEach { m ->
-                    Text(
-                        "$m minutes",
-                        Modifier.fillMaxWidth().clickable { vm.setSleep(m); onDone() }.padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-                if (active) {
-                    HorizontalDivider()
-                    Text(
-                        "Turn off timer",
-                        Modifier.fillMaxWidth().clickable { vm.setSleep(0); onDone() }.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } }
-    )
-}
-
-@Composable
-fun EqDialog(vm: PlayerVM, onDone: () -> Unit) {
-    val ex = vm.extras
-    val bands = ex.getInt("eq_bands", 0)
-    val freqs = ex.getIntArray("eq_freqs")
-    val minL = ex.getInt("eq_min", -1500)
-    val maxL = ex.getInt("eq_max", 1500)
-    val presets = ex.getStringArray("eq_presets")
-    val on = ex.getBoolean("eq_on", false)
-    var presetMenu by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("Equalizer") },
-        text = {
-            if (bands == 0 || freqs == null) {
-                Text("The equalizer is not available on this device.")
-            } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("On", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(checked = on, onCheckedChange = { vm.setEqOn(it) })
-                    }
-                    if (presets != null && presets.isNotEmpty()) {
-                        Box {
-                            OutlinedButton(onClick = { presetMenu = true }) { Text("Presets") }
-                            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
-                                presets.forEachIndexed { i, name ->
-                                    DropdownMenuItem(text = { Text(name) }, onClick = { presetMenu = false; vm.setEqPreset(i) })
-                                }
-                            }
-                        }
-                    }
-                    val levels = ex.getIntArray("eq_levels")
-                    for (b in 0 until bands) {
-                        val hz = freqs[b]
-                        val label = if (hz >= 1000) String.format(Locale.US, "%.1f kHz", hz / 1000.0) else "$hz Hz"
-                        val lv = levels?.getOrNull(b) ?: 0
-                        Text("$label   ${String.format(Locale.US, "%+.1f dB", lv / 100.0)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Slider(
-                            value = lv.toFloat().coerceIn(minL.toFloat(), maxL.toFloat()),
-                            onValueChange = { vm.setEqBand(b, it.toInt()) },
-                            valueRange = minL.toFloat()..maxL.toFloat(),
-                            enabled = on
-                        )
                     }
                 }
             }

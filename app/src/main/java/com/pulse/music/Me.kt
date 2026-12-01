@@ -40,7 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,14 +66,24 @@ private fun playingTime(ms: Long): String {
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
+    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(enabled = page != 0) { page = 0 }
+    when (page) {
+        1 -> PlaybackSettingsPage(vm) { page = 0 }
+        2 -> EqualizerPage(vm) { page = 0 }
+        3 -> AboutPage(vm) { page = 0 }
+        4 -> LanguagePage(vm) { page = 0 }
+        5 -> SleepTimerPage(vm, vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()) { page = 0 }
+        else -> MeMain(vm, onBack) { page = it }
+    }
+}
+
+@Composable
+private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
     val ctx = LocalContext.current
     val (wash, fade) = headerBrushes(vm.style)
     var showStyle by remember { mutableStateOf(false) }
-    var showSleep by remember { mutableStateOf(false) }
-    var showEq by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
-    var showPlayback by remember { mutableStateOf(false) }
-    var showLanguage by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // gradient top: back, avatar, name
@@ -111,7 +124,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile("Style Center", Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { showStyle = true }
             Tile("Scan Songs", Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { vm.refresh() }
-            Tile("Equalizer", Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { showEq = true }
+            Tile("Equalizer", Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(2) }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -120,35 +133,19 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)
         ) {
-            MenuRow("Playback settings", Icons.Filled.Settings) { showPlayback = true }
-            MenuRow("Equalizer & sound effects", Icons.Filled.Equalizer) { showEq = true }
-            MenuRow("Language", Icons.Filled.Info) { showLanguage = true }
-            MenuRow("Sleep timer", Icons.Filled.Bedtime) { showSleep = true }
+            MenuRow("Playback settings", Icons.Filled.Settings) { openPage(1) }
+            MenuRow("Equalizer & sound effects", Icons.Filled.Equalizer) { openPage(2) }
+            MenuRow("Language", Icons.Filled.Info) { openPage(4) }
+            MenuRow("Sleep timer", Icons.Filled.Bedtime) { openPage(5) }
             MenuRow("App settings", Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
-            MenuRow("About us", Icons.Filled.Info) { showAbout = true }
+            MenuRow("About us", Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
     }
 
     if (showStyle) StyleDialog(vm) { showStyle = false }
-    if (showEq) SoundEffectsDialog(vm) { showEq = false }
-    if (showPlayback) PlaybackSettingsDialog { showPlayback = false }
-    if (showLanguage) LanguageDialog { showLanguage = false }
-    if (showSleep) {
-        val active = vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()
-        SleepDialog(vm, active) { showSleep = false }
-    }
-    if (showAbout) {
-        val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (t: Throwable) { "" }
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = { Text("Pulse Music") },
-            text = { Text("Version $version\nAn offline music player. It plays the songs on your phone. No account, nothing leaves your device.") },
-            confirmButton = { TextButton(onClick = { showAbout = false }) { Text("Close") } }
-        )
-    }
 }
 
 @Composable
