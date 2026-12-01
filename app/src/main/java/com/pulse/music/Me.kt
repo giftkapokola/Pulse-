@@ -178,7 +178,7 @@ private fun StyleDialog(vm: PlayerVM, onDone: () -> Unit) {
             Column {
                 HeaderStyles.forEachIndexed { i, s ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.setStyle(i); onDone() }.padding(vertical = 10.dp),
+                        Modifier.fillMaxWidth().clickable { vm.chooseStyle(i); onDone() }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(

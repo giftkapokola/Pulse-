@@ -51,7 +51,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var style by mutableStateOf(prefs.style); private set
     var playedMs by mutableStateOf(prefs.playedMs); private set
 
-    fun setStyle(i: Int) { style = i; prefs.style = i }
+    fun chooseStyle(i: Int) { style = i; prefs.style = i }
 
     init {
         // count the time music is actually playing (saved every 10 seconds)
