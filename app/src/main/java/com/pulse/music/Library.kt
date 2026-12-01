@@ -14,7 +14,8 @@ data class Song(
     val album: String,
     val albumId: Long,
     val durationMs: Long,
-    val track: Int
+    val track: Int,
+    val dateAdded: Long = 0L
 ) {
     /** Stays the same if MediaStore hands out new ids (rescan, restore on a new phone). */
     val key: String get() = "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}"
@@ -50,7 +51,8 @@ object Library {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.TRACK
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATE_ADDED
         )
         val sel = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 10000"
         try {
@@ -65,6 +67,7 @@ object Library {
                 val iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                val iAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 while (c.moveToNext()) {
                     val artist = clean(c.getString(iArtist), "Unknown artist")
                     val album = clean(c.getString(iAlbum), "Unknown album")
@@ -76,7 +79,8 @@ object Library {
                             album = album,
                             albumId = c.getLong(iAlbumId),
                             durationMs = c.getLong(iDur),
-                            track = c.getInt(iTrack) % 1000
+                            track = c.getInt(iTrack) % 1000,
+                            dateAdded = c.getLong(iAdded)
                         )
                     )
                 }

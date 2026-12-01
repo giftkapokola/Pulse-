@@ -52,6 +52,15 @@ class Prefs(ctx: Context) {
     var style: Int
         get() = sp.getInt("style", 0)
         set(v) { sp.edit().putInt("style", v).apply() }
+    var sortBy: Int
+        get() = sp.getInt("sort_by", 0)
+        set(v) { sp.edit().putInt("sort_by", v).apply() }
+    var sortAsc: Boolean
+        get() = sp.getBoolean("sort_asc", true)
+        set(v) { sp.edit().putBoolean("sort_asc", v).apply() }
+    var language: String
+        get() = sp.getString("language", "") ?: ""
+        set(v) { sp.edit().putString("language", v).apply() }
     var hideNav: Boolean
         get() = sp.getBoolean("hide_nav", false)
         set(v) { sp.edit().putBoolean("hide_nav", v).apply() }

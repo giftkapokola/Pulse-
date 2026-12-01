@@ -15,6 +15,17 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     private val vm: PlayerVM by viewModels()
 
+    override fun attachBaseContext(base: Context) {
+        val code = Prefs(base).language
+        if (code.isEmpty()) { super.attachBaseContext(base); return }
+        val loc = java.util.Locale.forLanguageTag(code)
+        java.util.Locale.setDefault(loc)
+        val cfg = android.content.res.Configuration(base.resources.configuration)
+        cfg.setLocale(loc)
+        cfg.setLayoutDirection(loc)
+        super.attachBaseContext(base.createConfigurationContext(cfg))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

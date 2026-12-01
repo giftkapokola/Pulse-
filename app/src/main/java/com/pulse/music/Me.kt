@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -98,7 +99,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         Column(Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-                Text("Me", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(stringResource(R.string.me), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -109,7 +110,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
                 Column {
                     Text("Pulse Music", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(Modifier.height(2.dp))
-                    Text("${vm.songs.size} songs on this phone", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(stringResource(R.string.songs_on_phone, vm.songs.size), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                 }
             }
         }
@@ -122,7 +123,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
                 .border(1.dp, Brush.horizontalGradient(listOf(PulsePink, Color(0xFF7A3FD0))), RoundedCornerShape(16.dp))
                 .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
-            Text("Playing Time", fontSize = 16.sp, color = Color.White.copy(alpha = 0.7f))
+            Text(stringResource(R.string.playing_time), fontSize = 16.sp, color = Color.White.copy(alpha = 0.7f))
             Spacer(Modifier.height(6.dp))
             Text(playingTime(vm.playedMs), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
         }
@@ -130,9 +131,9 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
 
         // three tiles
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("Style Center", Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { openPage(6) }
-            Tile("Scan Songs", Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { openPage(7) }
-            Tile("Equalizer", Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(2) }
+            Tile(stringResource(R.string.style_center), Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { openPage(6) }
+            Tile(stringResource(R.string.scan_songs), Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { openPage(7) }
+            Tile(stringResource(R.string.equalizer), Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(2) }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -141,14 +142,14 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)
         ) {
-            MenuRow("Playback settings", Icons.Filled.Settings) { openPage(1) }
-            MenuRow("Equalizer & sound effects", Icons.Filled.Equalizer) { openPage(2) }
-            MenuRow("Language", Icons.Filled.Info) { openPage(4) }
-            MenuRow("Sleep timer", Icons.Filled.Bedtime) { openPage(5) }
-            MenuRow("App settings", Icons.Filled.Settings) {
+            MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { openPage(1) }
+            MenuRow(stringResource(R.string.eq_sound), Icons.Filled.Equalizer) { openPage(2) }
+            MenuRow(stringResource(R.string.language), Icons.Filled.Info) { openPage(4) }
+            MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { openPage(5) }
+            MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
-            MenuRow("About us", Icons.Filled.Info) { openPage(3) }
+            MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -185,10 +186,10 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Personalization", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.personalization), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.padding(start = 20.dp, top = 14.dp)) {
-            Text("Theme", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.theme), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(4.dp))
             Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
         }
@@ -227,23 +228,23 @@ private fun ScanPage(vm: PlayerVM, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Scan songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.scan_songs), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             if (scanning) {
                 CircularProgressIndicator(color = PulsePink, modifier = Modifier.size(64.dp))
                 Spacer(Modifier.height(24.dp))
-                Text("Scanning your phone for music\u2026", fontSize = 17.sp, color = Color.White, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.scanning), fontSize = 17.sp, color = Color.White, textAlign = TextAlign.Center)
             } else {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(40.dp))
                 }
                 Spacer(Modifier.height(24.dp))
-                Text("${vm.songs.size} songs found", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(stringResource(R.string.songs_found, vm.songs.size), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Spacer(Modifier.height(6.dp))
-                Text("Your library is up to date.", fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
+                Text(stringResource(R.string.library_uptodate), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
                 Spacer(Modifier.height(28.dp))
-                Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) { Text("Done", color = Color.White) }
+                Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) { Text(stringResource(R.string.done), color = Color.White) }
             }
         }
     }

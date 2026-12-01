@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -190,16 +192,16 @@ fun Root(vm: PlayerVM) {
                 Text("Pulse Music", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Allow access to the music on your phone. Nothing leaves your device.",
+                    stringResource(R.string.allow_access_msg),
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = { launcher.launch(requestedPermissions()) }) { Text("Allow access") }
+                Button(onClick = { launcher.launch(requestedPermissions()) }) { Text(stringResource(R.string.allow_access)) }
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-                }) { Text("Open app settings") }
+                }) { Text(stringResource(R.string.open_app_settings)) }
             }
         } else {
             Shell(vm)
@@ -214,7 +216,11 @@ fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var ascending by rememberSaveable { mutableStateOf(true) }
+    val sortCtx = LocalContext.current
+    val sortPrefs = remember { Prefs(sortCtx.applicationContext) }
+    var sortBy by remember { mutableIntStateOf(sortPrefs.sortBy.coerceIn(0, 4)) }
+    var ascending by remember { mutableStateOf(sortPrefs.sortAsc) }
+    var showSort by remember { mutableStateOf(false) }
     var detailKind by rememberSaveable { mutableIntStateOf(-1) }
     var detailKey by rememberSaveable { mutableStateOf("") }
     val detail: Detail? = if (detailKind >= 0) Detail(detailKind, detailKey) else null
@@ -246,11 +252,19 @@ fun Shell(vm: PlayerVM) {
     }
 
     val q = query.trim().lowercase()
-    val visibleSongs = remember(vm.songs, q, ascending) {
+    val visibleSongs = remember(vm.songs, q, ascending, sortBy) {
         val base = if (q.isEmpty()) vm.songs else vm.songs.filter {
             it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.album.lowercase().contains(q)
         }
-        if (ascending) base else base.reversed()
+        val cmp: Comparator<Song> = when (sortBy) {
+            1 -> compareBy<Song>({ it.artist.lowercase() }, { it.title.lowercase() })
+            2 -> compareBy<Song>({ it.album.lowercase() }, { it.track }, { it.title.lowercase() })
+            3 -> compareBy<Song>({ it.durationMs }, { it.title.lowercase() })
+            4 -> compareBy<Song>({ it.dateAdded }, { it.title.lowercase() })
+            else -> compareBy<Song> { it.title.lowercase() }
+        }
+        val sorted = base.sortedWith(cmp)
+        if (ascending) sorted else sorted.reversed()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -290,7 +304,7 @@ fun Shell(vm: PlayerVM) {
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            listOf("For you", "Songs", "Albums", "Artists", "Playlists").forEachIndexed { i, name ->
+                            listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) }.forEachIndexed { i, name ->
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clickable { tab = i; detailKind = -1 }.padding(top = 4.dp, bottom = 6.dp)
@@ -322,18 +336,22 @@ fun Shell(vm: PlayerVM) {
                                     Icon(Icons.Filled.Shuffle, "Shuffle", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                                 Spacer(Modifier.weight(1f))
-                                Text("${visibleSongs.size} Songs", fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
-                                IconButton(onClick = { ascending = !ascending }) {
+                                Text(
+                                    stringResource(R.string.songs_count, visibleSongs.size) + " \u00B7 " + stringResource(sortLabelRes(sortBy)),
+                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(2f, fill = false), color = Color.White.copy(alpha = 0.6f)
+                                )
+                                IconButton(onClick = { showSort = true }) {
                                     Icon(Icons.Filled.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
                     }
                     if (!vm.loaded) {
-                        Text("Loading your music\u2026", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.loading_music), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (vm.songs.isEmpty()) {
                         Text(
-                            "No music found on this phone. Songs you add show up here the next time you open the app.",
+                            stringResource(R.string.no_music),
                             Modifier.padding(24.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -359,6 +377,14 @@ fun Shell(vm: PlayerVM) {
         }
     }
 
+    if (showSort) {
+        SortSheet(
+            sortBy, ascending,
+            onBy = { sortBy = it; sortPrefs.sortBy = it },
+            onAsc = { ascending = it; sortPrefs.sortAsc = it },
+            onClose = { showSort = false }
+        )
+    }
     if (showQueue) QueueDialog(vm) { showQueue = false }
     val song = pickSong
     if (song != null) AddToPlaylistDialog(vm, song) { pickSong = null }
@@ -366,20 +392,19 @@ fun Shell(vm: PlayerVM) {
 
 // ---- lists ---------------------------------------------------------------------------------------------
 
+@Composable
 private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List<Pair<String, () -> Unit>> = emptyList()): List<Pair<String, () -> Unit>> =
     listOf<Pair<String, () -> Unit>>(
-        "Play next" to { vm.playNext(song) },
-        "Add to queue" to { vm.addToQueue(song) },
-        "Add to playlist" to { onAdd(song) }
+        stringResource(R.string.menu_play_next) to { vm.playNext(song) },
+        stringResource(R.string.menu_add_queue) to { vm.addToQueue(song) },
+        stringResource(R.string.menu_add_playlist) to { onAdd(song) }
     ) + extra
 
-private fun menuIcon(label: String) = when {
-    label.startsWith("Play next") -> Icons.Filled.SkipNext
-    label.contains("queue", true) -> Icons.Filled.QueueMusic
-    label.contains("playlist", true) && label.startsWith("Remove") -> Icons.Filled.Delete
-    label.contains("playlist", true) -> Icons.Filled.Add
-    label.startsWith("Remove") || label.startsWith("Delete") -> Icons.Filled.Delete
-    else -> Icons.Filled.MusicNote
+private fun menuIcon(index: Int) = when (index) {
+    0 -> Icons.Filled.SkipNext
+    1 -> Icons.Filled.QueueMusic
+    2 -> Icons.Filled.Add
+    else -> Icons.Filled.Delete
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -425,18 +450,57 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                     }
                 }
                 HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.1f))
-                menu.forEach { m ->
+                menu.forEachIndexed { idx, m ->
                     Row(
                         Modifier.fillMaxWidth().clickable { open = false; m.second() }.padding(horizontal = 22.dp, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(menuIcon(m.first), null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(24.dp))
+                        Icon(menuIcon(idx), null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(18.dp))
                         Text(m.first, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
             }
+        }
+    }
+}
+
+private fun sortLabelRes(i: Int) = when (i) {
+    1 -> R.string.sort_artist
+    2 -> R.string.sort_album
+    3 -> R.string.sort_duration
+    4 -> R.string.sort_date
+    else -> R.string.sort_title
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SortSheet(by: Int, asc: Boolean, onBy: (Int) -> Unit, onAsc: (Boolean) -> Unit, onClose: () -> Unit) {
+    @Composable
+    fun Option(label: String, selected: Boolean, onClick: () -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, Modifier.weight(1f), fontSize = 17.sp, color = if (selected) PulsePink else Color.White)
+            if (selected) Icon(Icons.Filled.Check, null, tint = PulsePink, modifier = Modifier.size(22.dp))
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF202020),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Text(stringResource(R.string.sort_by), Modifier.padding(start = 22.dp, bottom = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.55f))
+            for (i in 0..4) Option(stringResource(sortLabelRes(i)), by == i) { onBy(i) }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.1f))
+            Text(stringResource(R.string.order), Modifier.padding(start = 22.dp, top = 6.dp, bottom = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.55f))
+            Option(stringResource(R.string.ascending), asc) { onAsc(true) }
+            Option(stringResource(R.string.descending), !asc) { onAsc(false) }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -458,7 +522,7 @@ private fun SearchScreen(
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (query.isEmpty()) Text("Search songs, artists, albums...", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, maxLines = 1)
+                if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, maxLines = 1)
                 BasicTextField(
                     value = query, onValueChange = onQuery, singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
@@ -469,7 +533,7 @@ private fun SearchScreen(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Text("Search", color = PulsePink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { fm.clearFocus() })
+            Text(stringResource(R.string.search), color = PulsePink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { fm.clearFocus() })
         }
         if (query.isNotBlank()) SongsTab(vm, results, listState, onAdd)
     }
@@ -483,7 +547,7 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
         item {
             Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Recommended", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(stringResource(R.string.recommended), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.width(10.dp))
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f))
@@ -491,7 +555,7 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text("Play", fontSize = 12.sp, color = Color.White)
+                    Text(stringResource(R.string.play), fontSize = 12.sp, color = Color.White)
                 }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -504,7 +568,7 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
                     }
                 }
             }
-            Text("All songs", Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.all_songs), Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
         itemsIndexed(vm.songs, key = { _, s -> s.id }) { i, s ->
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(vm.songs, i) }
@@ -516,10 +580,10 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
 private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play")
+            Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.play))
         }
         OutlinedButton(onClick = onShuffle, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Filled.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+            Icon(Icons.Filled.Shuffle, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.shuffle))
         }
     }
 }
@@ -528,7 +592,7 @@ private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit) {
 fun SongsTab(vm: PlayerVM, list: List<Song>, state: LazyListState, onAdd: (Song) -> Unit) {
     val currentId = vm.current?.mediaId
     if (list.isEmpty()) {
-        Text("Nothing matches your search.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.no_match), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     LazyColumn(Modifier.fillMaxSize(), state = state) {
@@ -565,7 +629,7 @@ fun ArtistsTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                    Text("${a.songs.size} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.n_songs, a.songs.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -578,10 +642,10 @@ fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
     var deleting by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         OutlinedButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("New playlist")
+            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.new_playlist))
         }
         if (vm.playlists.isEmpty()) {
-            Text("No playlists yet. Make one, then add songs from the \u22EE menu on any song.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.no_playlists), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(vm.playlists, key = { it.name }) { p ->
@@ -590,7 +654,7 @@ fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                        Text("${p.ids.size} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.n_songs, p.ids.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { deleting = p.name }) { Icon(Icons.Filled.Delete, "Delete playlist") }
                 }
@@ -602,10 +666,10 @@ fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
     if (del != null) {
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete playlist?") },
-            text = { Text("\u201C$del\u201D will be removed. Your songs stay on the phone.") },
-            confirmButton = { TextButton(onClick = { vm.deletePlaylist(del); deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.delete_playlist_q)) },
+            text = { Text(stringResource(R.string.delete_playlist_body, del)) },
+            confirmButton = { TextButton(onClick = { vm.deletePlaylist(del); deleting = null }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }
@@ -614,21 +678,22 @@ fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
 fun NewPlaylistDialog(vm: PlayerVM, onDone: () -> Unit, onCreated: (String) -> Unit = {}) {
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    val nameError = stringResource(R.string.name_error)
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("New playlist") },
+        title = { Text(stringResource(R.string.new_playlist)) },
         text = {
             Column {
-                OutlinedTextField(value = name, onValueChange = { name = it; error = "" }, singleLine = true, placeholder = { Text("Name") })
+                OutlinedTextField(value = name, onValueChange = { name = it; error = "" }, singleLine = true, placeholder = { Text(stringResource(R.string.name)) })
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                if (vm.createPlaylist(name)) { onCreated(name.trim()); onDone() } else error = "Enter a name that is not used yet."
-            }) { Text("Create") }
+                if (vm.createPlaylist(name)) { onCreated(name.trim()); onDone() } else error = nameError
+            }) { Text(stringResource(R.string.create)) }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -653,8 +718,8 @@ fun AddToPlaylistDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { creating = true }) { Text("New playlist") } },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { creating = true }) { Text(stringResource(R.string.new_playlist)) } },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -685,7 +750,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
     PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
     LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
-            val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>("Remove from playlist" to { vm.removeFromPlaylist(d.key, s) }) else emptyList()
+            val extra = if (d.kind == 2) listOf<Pair<String, () -> Unit>>(stringResource(R.string.menu_remove_playlist) to { vm.removeFromPlaylist(d.key, s) }) else emptyList()
             SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd, extra)) { vm.play(list, i) }
         }
     }
@@ -771,7 +836,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(item?.titleText ?: "Now playing", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(item?.titleText ?: stringResource(R.string.now_playing), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = Color.White.copy(alpha = .6f), fontSize = 12.sp)
@@ -836,7 +901,7 @@ fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = vm.queueIndex.coerceAtLeast(0))
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Queue (${vm.queue.size})") },
+        title = { Text(stringResource(R.string.queue_title, vm.queue.size)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp), state = state) {
                 itemsIndexed(vm.queue) { i, m ->
@@ -853,6 +918,6 @@ fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.close)) } }
     )
 }
