@@ -42,7 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -57,7 +59,7 @@ data class SongMatch(val title: String, val artist: String, val album: String, v
 /** Looks songs up on MusicBrainz (free, no account). Only called when the user taps "Search online". */
 object MusicBrainz {
     // MusicBrainz asks apps to identify themselves. Put your own contact (email or website) here.
-    private const val USER_AGENT = "PulseMusic/1.0 ( contact: your-email@example.com )"
+    private const val USER_AGENT = "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )"
 
     private fun clean(s: String) = s.replace("\"", " ").replace("\\", " ").trim()
 
@@ -65,7 +67,7 @@ object MusicBrainz {
         val q = buildString {
             append("recording:\"").append(clean(title)).append("\"")
             val a = clean(artist)
-            if (a.isNotEmpty() && !a.equals("unknown", true)) append(" AND artist:\"").append(a).append("\"")
+            if (a.isNotEmpty() && !a.startsWith("unknown", true)) append(" AND artist:\"").append(a).append("\"")
         }
         val url = URL("https://musicbrainz.org/ws/2/recording?query=" + URLEncoder.encode(q, "UTF-8") + "&fmt=json&limit=15")
         val c = url.openConnection() as HttpURLConnection
@@ -118,7 +120,7 @@ object CoverArt {
                 c.connectTimeout = 10000
                 c.readTimeout = 15000
                 c.instanceFollowRedirects = true
-                c.setRequestProperty("User-Agent", "PulseMusic/1.0 ( contact: your-email@example.com )")
+                c.setRequestProperty("User-Agent", "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )")
                 if (c.responseCode != 200) return null
                 val dir = java.io.File(ctx.filesDir, "covers").apply { mkdirs() }
                 val file = java.io.File(dir, "cover_" + System.currentTimeMillis() + ".jpg")
@@ -135,6 +137,87 @@ object CoverArt {
     fun delete(art: String) {
         if (art.isEmpty()) return
         try { android.net.Uri.parse(art).path?.let { java.io.File(it).delete() } } catch (t: Throwable) { }
+    }
+}
+
+/**
+ * Fixes songs with missing or messy info by itself, in the background.
+ * Only songs that look incomplete are checked, only confident matches are applied
+ * (same title, length within 3 seconds), and each song is tried once. Manual edits are never overwritten.
+ * Sends only the title, artist and length to MusicBrainz. Turn off with AutoFix.setEnabled(ctx, false).
+ */
+object AutoFix {
+    private const val SP = "pulse_song_autofix"
+    private const val MAX_PER_RUN = 150
+
+    fun enabled(ctx: Context) = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("on", true)
+    fun setEnabled(ctx: Context, on: Boolean) { ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply() }
+
+    private fun loadChecked(ctx: Context): MutableSet<String> =
+        HashSet(ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getStringSet("checked", emptySet()) ?: emptySet())
+
+    private fun saveChecked(ctx: Context, set: Set<String>) {
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putStringSet("checked", HashSet(set)).apply()
+    }
+
+    private val ext = Regex("""\.(mp3|m4a|flac|ogg|wav|aac|opus|wma)$""", RegexOption.IGNORE_CASE)
+    private val lead = Regex("""^\s*\d{1,3}\s*[-._)]\s*""")
+    private val junk = Regex("""\s*[\(\[](official|lyric|lyrics|audio|video|music video|hd|hq|free download|full song)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    private fun isUnknown(s: String) = s.isBlank() || s.startsWith("unknown", true)
+    private fun looksLikeFile(t: String) = ext.containsMatchIn(t) || t.contains('_') || lead.containsMatchIn(t)
+
+    private fun needsFix(s: Song) = s.fixKey.isEmpty() && !s.title.startsWith("Unknown title", true) &&
+        (isUnknown(s.artist) || isUnknown(s.album) || looksLikeFile(s.title))
+
+    /** Best guess of (artist, title) from what the file says, e.g. "03_Artist - Song.mp3". */
+    private fun guess(s: Song): Pair<String, String> {
+        var t = s.title.replace(ext, "").replace('_', ' ').replace(lead, "").replace(junk, "").trim()
+        var a = if (isUnknown(s.artist)) "" else s.artist
+        val i = t.indexOf(" - ")
+        if (i > 0) {
+            if (a.isEmpty()) { a = t.substring(0, i).trim(); t = t.substring(i + 3).trim() }
+            else if (norm(t.substring(0, i)) == norm(a)) t = t.substring(i + 3).trim()
+        }
+        return a to t
+    }
+
+    private fun pick(list: List<SongMatch>, title: String, artist: String, durMs: Long): SongMatch? {
+        val good = list.filter {
+            it.lengthMs > 0 && abs(it.lengthMs - durMs) <= 3000 && norm(it.title) == norm(title) && it.artist.isNotBlank() &&
+                (artist.isEmpty() || norm(it.artist).contains(norm(artist)) || norm(artist).contains(norm(it.artist)))
+        }
+        if (good.isEmpty()) return null
+        // same title and length but different artists: not sure which one, so skip
+        if (artist.isEmpty() && good.map { norm(it.artist) }.toSet().size > 1) return null
+        return good.first()
+    }
+
+    /** Checks songs one by one (MusicBrainz allows about one request per second). Stops quietly if offline or blocked. */
+    suspend fun run(ctx: Context, songs: List<Song>, onFix: suspend (songId: Long, match: SongMatch, art: String) -> Unit) {
+        if (!enabled(ctx)) return
+        val done = loadChecked(ctx)
+        val todo = songs.filter { needsFix(it) && it.key !in done }.take(MAX_PER_RUN)
+        for (s in todo) {
+            if (!enabled(ctx)) return
+            val (a, t) = guess(s)
+            if (t.isBlank()) { done.add(s.key); saveChecked(ctx, done); continue }
+            val results = try {
+                withContext(Dispatchers.IO) { MusicBrainz.search(t, a, s.durationMs) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                return // offline or blocked: leave the rest for next time
+            }
+            val m = pick(results, t, a, s.durationMs)
+            if (m != null) {
+                val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, m.releaseId) } ?: ""
+                onFix(s.id, m, art)
+            }
+            done.add(s.key); saveChecked(ctx, done)
+            delay(1200)
+        }
     }
 }
 
@@ -187,7 +270,7 @@ private fun fmtLen(ms: Long) = String.format(java.util.Locale.US, "%d:%02d", ms 
 @Composable
 fun SongFixSheet(vm: PlayerVM, song: Song) {
     var title by remember(song.id) { mutableStateOf(song.title) }
-    var artist by remember(song.id) { mutableStateOf(if (song.artist.equals("unknown", true)) "" else song.artist) }
+    var artist by remember(song.id) { mutableStateOf(if (song.artist.startsWith("unknown", true)) "" else song.artist) }
     var album by remember(song.id) { mutableStateOf(song.album) }
     var results by remember(song.id) { mutableStateOf<List<SongMatch>>(emptyList()) }
     var busy by remember(song.id) { mutableStateOf(false) }
@@ -250,7 +333,7 @@ fun SongFixSheet(vm: PlayerVM, song: Song) {
                                 val got = withContext(Dispatchers.IO) { CoverArt.download(ctx, rid) }
                                 if (got != null) { CoverArt.delete(song.artOverride); art = got }
                             }
-                            vm.fixSong(song, title.trim(), artist.trim().ifEmpty { "unknown" }, album.trim().ifEmpty { song.album }, art)
+                            vm.fixSong(song, title.trim(), artist.trim().ifEmpty { "Unknown artist" }, album.trim().ifEmpty { song.album }, art)
                             SongFixHost.song = null
                         }
                     },

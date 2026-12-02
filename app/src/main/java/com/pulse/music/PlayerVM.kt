@@ -18,6 +18,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,6 +157,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             artists = Library.artists(list)
             loading = false
             loaded = true
+            autoFixSongs()
+        }
+    }
+
+    private var autoJob: Job? = null
+
+    /** Looks up songs with missing info by itself, a few per second, and applies confident matches. */
+    fun autoFixSongs() {
+        if (autoJob?.isActive == true) return
+        val app = getApplication<Application>()
+        if (!AutoFix.enabled(app)) return
+        autoJob = viewModelScope.launch {
+            AutoFix.run(app, songs) { id, m, art ->
+                val cur = byId[id] ?: return@run
+                if (cur.fixKey.isNotEmpty()) return@run // you edited it meanwhile
+                fixSong(cur, m.title, m.artist, m.album.ifEmpty { cur.album }, art)
+            }
         }
     }
 
