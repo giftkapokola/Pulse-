@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -161,6 +162,15 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
+            MenuRow("Boomplay profile", Icons.Filled.MusicNote) {
+                try {
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.boomplay.com/share/artist/EQJNtKfmb_Yzrgs386qgQ0ZM?share_platform=an&srList=ANDROID&srModel=COPYLINK&share_channel=copylink&share_content=artist"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (e: Exception) {
+                }
+            }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
@@ -195,6 +205,10 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
 
 @Composable
 private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
+    var downloading by remember { mutableStateOf(false) }
+    var themeMsg by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) CreateThemeDialog(vm) { creating = false }
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
@@ -216,25 +230,55 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
                     colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
                 )
             }
-            HeaderStyles.withIndex().toList().chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { (i, st) ->
-                        Column(Modifier.weight(1f).clickable { vm.chooseStyle(i) }) {
-                            Box(
-                                Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(Brush.linearGradient(st.colors))
-                                    .border(if (vm.style == i) 2.dp else 0.dp, if (vm.style == i) PulsePink else Color.Transparent, RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                Box(Modifier.padding(bottom = 14.dp).size(26.dp).clip(CircleShape).background(if (vm.style == i) PulsePink else Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                                    if (vm.style == i) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            // get more themes / make your own
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        downloading = true; themeMsg = ""
+                        vm.downloadThemes { n ->
+                            downloading = false
+                            themeMsg = if (n != null) "Downloaded $n themes." else "Could not download. Check your internet."
+                        }
+                    },
+                    enabled = !downloading, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
+                ) { Text(if (downloading) "Downloading..." else "Get online themes", color = Color.White, fontSize = 13.sp) }
+                Button(onClick = { creating = true }, modifier = Modifier.weight(1f)) { Text("Make your own", fontSize = 13.sp) }
+            }
+            if (themeMsg.isNotEmpty()) Text(themeMsg, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Spacer(Modifier.height(10.dp))
+
+            val all = HeaderStyles.withIndex().toList()
+            listOf(2 to "My themes", 1 to "Online themes", 0 to "Built-in").forEach { (src, title) ->
+                val group = all.filter { it.value.source == src }
+                if (group.isNotEmpty()) {
+                    Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
+                    group.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { (i, st) ->
+                                Column(Modifier.weight(1f).clickable { vm.chooseStyle(i) }) {
+                                    Box(
+                                        Modifier.fillMaxWidth().height(if (src == 0) 190.dp else 140.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Brush.linearGradient(st.colors))
+                                            .border(if (vm.style == i) 2.dp else 0.dp, if (vm.style == i) PulsePink else Color.Transparent, RoundedCornerShape(14.dp)),
+                                        contentAlignment = Alignment.BottomCenter
+                                    ) {
+                                        if (src == 2) {
+                                            IconButton(onClick = { vm.deleteTheme(st.name) }, modifier = Modifier.align(Alignment.TopEnd).size(34.dp)) {
+                                                Icon(Icons.Filled.Close, "Delete theme", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                        Box(Modifier.padding(bottom = 12.dp).size(26.dp).clip(CircleShape).background(if (vm.style == i) PulsePink else Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                                            if (vm.style == i) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(st.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Text(st.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             Spacer(Modifier.navigationBarsPadding())
@@ -411,4 +455,61 @@ private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
             Spacer(Modifier.navigationBarsPadding())
         }
     }
+}
+
+private val SwatchColors = listOf(
+    0xFFFF2D78, 0xFFE5235A, 0xFFE8731A, 0xFFF5B335, 0xFFB8C21A, 0xFF2FA862,
+    0xFF127A6A, 0xFF16A6C9, 0xFF2F6BE0, 0xFF5A2FC0, 0xFF7A1FB8, 0xFFD1239E,
+    0xFFFF8A5C, 0xFFFFC857, 0xFF7ED957, 0xFF4DD0C8, 0xFF5CA8FF, 0xFF8F7CFF,
+    0xFFB06CFF, 0xFFFF7EB6, 0xFF4A5568, 0xFF2D3748, 0xFF1A202C, 0xFF000000
+).map { Color(it) }
+
+/** Pick 3 colors and a name: the theme is saved on the phone. A dark end color is added so the header fades nicely. */
+@Composable
+private fun CreateThemeDialog(vm: PlayerVM, onDone: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var slot by remember { mutableIntStateOf(0) }
+    var colors by remember { mutableStateOf(listOf(Color(0xFFFF5C8A), Color(0xFF7A1FB8), Color(0xFF2E1065))) }
+    fun full(): List<Color> {
+        val last = colors.last()
+        return colors + Color(last.red * 0.35f, last.green * 0.35f, last.blue * 0.35f)
+    }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Make your own theme") },
+        text = {
+            Column {
+                Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(full())))
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    colors.forEachIndexed { i, c ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(c)
+                                .border(if (slot == i) 3.dp else 1.dp, if (slot == i) Color.White else Color.White.copy(alpha = 0.3f), CircleShape)
+                                .clickable { slot = i }
+                        )
+                    }
+                    Text("tap a circle, then a color", fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
+                }
+                Spacer(Modifier.height(10.dp))
+                SwatchColors.chunked(6).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                        row.forEach { c ->
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(c).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                .clickable { colors = colors.toMutableList().also { it[slot] = c } })
+                        }
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = name, onValueChange = { name = it; error = "" }, singleLine = true, placeholder = { Text("Theme name") }
+                )
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (vm.createTheme(name, full())) onDone() else error = "Enter a name that is not used yet." }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+    )
 }
