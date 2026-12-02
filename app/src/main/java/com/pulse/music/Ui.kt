@@ -1,6 +1,11 @@
 package com.pulse.music
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import android.util.Size
@@ -272,9 +277,14 @@ fun Root(vm: PlayerVM) {
 
 private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 5 })
+    val tabScope = rememberCoroutineScope()
+    LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val sortCtx = LocalContext.current
@@ -366,19 +376,23 @@ fun Shell(vm: PlayerVM) {
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                             listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) }.forEachIndexed { i, name ->
+                                // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
+                                val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { tab = i; detailKind = -1 }.padding(top = 4.dp, bottom = 6.dp)
+                                    modifier = Modifier.clickable {
+                                        detailKind = -1
+                                        tabScope.launch { pagerState.animateScrollToPage(i) }
+                                    }.padding(top = 4.dp, bottom = 6.dp)
                                 ) {
                                     Text(
                                         name, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                        color = if (tab == i) Color.White else Color.White.copy(alpha = 0.55f)
+                                        color = lerp(Color.White.copy(alpha = 0.55f), Color.White, sel)
                                     )
                                     Spacer(Modifier.height(3.dp))
-                                    Box(
-                                        Modifier.width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-                                            .background(if (tab == i) Color.White else Color.Transparent)
-                                    )
+                                    Box(Modifier.width(22.dp).height(3.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.width((22f * sel).dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+                                    }
                                 }
                             }
                         }
@@ -417,22 +431,9 @@ fun Shell(vm: PlayerVM) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        // swipe left / right to move between the tabs
-                        Box(
-                            Modifier.fillMaxSize().pointerInput(tab) {
-                                var total = 0f
-                                detectHorizontalDragGestures(
-                                    onDragStart = { total = 0f },
-                                    onDragCancel = { total = 0f },
-                                    onDragEnd = {
-                                        if (total < -110f) tab = (tab + 1).coerceAtMost(4)
-                                        else if (total > 110f) tab = (tab - 1).coerceAtLeast(0)
-                                    },
-                                    onHorizontalDrag = { _, dx -> total += dx }
-                                )
-                            }
-                        ) {
-                            when (tab) {
+                        // swipe left / right: the pages slide with your finger
+                        HorizontalPager(pagerState, Modifier.fillMaxSize()) { page ->
+                            when (page) {
                                 0 -> ForYouTab(vm, onAdd = { pickSong = it })
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
@@ -633,38 +634,69 @@ private fun SearchScreen(
 }
 
 // ---- For you tab ---------------------------------------------------------------------------------------
+
+/** One horizontal row of covers with a title and a small Play pill. */
+@Composable
+private fun Shelf(title: String, songs: List<Song>, onPlay: (Int) -> Unit) {
+    Row(Modifier.padding(start = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.width(10.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f))
+                .clickable { onPlay(0) }.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.play), fontSize = 12.sp, color = Color.White)
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        songs.forEachIndexed { i, s ->
+            Column(Modifier.width(112.dp).clickable { onPlay(i) }) {
+                Art(s.artUri, Modifier.size(112.dp), 8.dp)
+                Spacer(Modifier.height(6.dp))
+                Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = Color.White)
+                Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
-    val picks = remember(vm.songs) { vm.songs.shuffled(java.util.Random(7)).take(12) }
     val currentId = vm.current?.mediaId
+
+    // most played: songs you really listened to, most plays first
+    val mostPlayed = remember(vm.songs, vm.playCounts) {
+        vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 }
+            .sortedByDescending { vm.playCounts[it.key] ?: 0 }.take(12)
+    }
+    // recently added: newest files on the phone
+    val newest = remember(vm.songs) { vm.songs.sortedByDescending { it.dateAdded } }
+    val recent = remember(newest) { newest.take(12) }
+    // recommended for you: songs by artists you play, plus a few surprises. Changes once a day.
+    val recommended = remember(vm.songs, vm.playCounts) {
+        val rnd = java.util.Random(System.currentTimeMillis() / 86_400_000L)
+        val mostKeys = mostPlayed.map { it.key }.toSet()
+        val pool = vm.songs.filter { it.key !in mostKeys }
+        val artists = vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 && !it.artist.startsWith("unknown", true) }.map { it.artist }.toSet()
+        val liked = pool.filter { it.artist in artists }.shuffled(rnd).take(8)
+        val likedKeys = liked.map { it.key }.toSet()
+        val fill = pool.filter { it.key !in likedKeys }.shuffled(rnd).take(12 - liked.size)
+        (liked + fill).shuffled(rnd)
+    }
+    // last added: the next newest songs as a list
+    val lastAdded = remember(newest) { newest.take(30) }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
-        item {
-            Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.recommended), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.width(10.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f))
-                        .clickable(enabled = picks.isNotEmpty()) { vm.play(picks, 0) }.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text(stringResource(R.string.play), fontSize = 12.sp, color = Color.White)
-                }
+        if (mostPlayed.isNotEmpty()) item { Shelf("Most played", mostPlayed) { vm.play(mostPlayed, it) } }
+        if (recent.isNotEmpty()) item { Shelf("Recently added", recent) { vm.play(recent, it) } }
+        if (recommended.isNotEmpty()) item { Shelf(stringResource(R.string.recommended), recommended) { vm.play(recommended, it) } }
+        if (lastAdded.isNotEmpty()) {
+            item { Text("Last added", Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+            itemsIndexed(lastAdded, key = { _, s -> "last-" + s.id }) { i, s ->
+                SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(lastAdded, i) }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                picks.forEachIndexed { i, s ->
-                    Column(Modifier.width(112.dp).clickable { vm.play(picks, i) }) {
-                        Art(s.artUri, Modifier.size(112.dp), 8.dp)
-                        Spacer(Modifier.height(6.dp))
-                        Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = Color.White)
-                        Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
-                    }
-                }
-            }
-            Text(stringResource(R.string.all_songs), Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
-        itemsIndexed(vm.songs, key = { _, s -> s.id }) { i, s ->
-            SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(vm.songs, i) }
         }
     }
 }

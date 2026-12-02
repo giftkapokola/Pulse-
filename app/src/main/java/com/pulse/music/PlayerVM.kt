@@ -26,6 +26,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
 
+/** How many times you really listened to each song (kept on the phone, by the song's stable key). */
+class PlayStats(ctx: android.content.Context) {
+    private val sp = ctx.getSharedPreferences("pulse_play_counts", android.content.Context.MODE_PRIVATE)
+
+    fun load(): Map<String, Int> = try {
+        val o = JSONObject(sp.getString("all", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getInt(it) }
+    } catch (t: Throwable) { emptyMap() }
+
+    fun save(m: Map<String, Int>) { sp.edit().putString("all", JSONObject(m as Map<*, *>).toString()).apply() }
+}
+
 class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     private val store = PlaylistStore(app)
@@ -42,6 +54,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var lyricKeys by mutableStateOf<Set<String>>(emptySet()); private set
     fun markLyrics(key: String) { if (key !in lyricKeys) lyricKeys = lyricKeys + key }
     var loaded by mutableStateOf(false); private set
+
+    private val playStats = PlayStats(app)
+    /** Plays per song key; a play counts after 30 seconds of listening (or half of a short song). */
+    var playCounts by mutableStateOf(playStats.load()); private set
+    private fun countPlay(song: Song) {
+        playCounts = playCounts + (song.key to ((playCounts[song.key] ?: 0) + 1))
+        playStats.save(playCounts)
+    }
     var playlists by mutableStateOf(store.load()); private set
 
     // player
@@ -96,11 +116,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         // count the time music is actually playing (saved every 10 seconds)
         viewModelScope.launch {
             var ticks = 0
+            var lastId: String? = null
+            var listened = 0L
+            var counted = false
             while (true) {
                 delay(1000)
                 if (isPlaying) {
                     playedMs += 1000
                     if (++ticks % 10 == 0) prefs.playedMs = playedMs
+                    // count a play once per song, after you listened long enough
+                    val id = current?.mediaId
+                    if (id != lastId) { lastId = id; listened = 0L; counted = false }
+                    listened += 1000
+                    val song = id?.toLongOrNull()?.let { byId[it] }
+                    if (!counted && song != null && listened >= (song.durationMs / 2).coerceIn(5000L, 30000L)) {
+                        counted = true
+                        countPlay(song)
+                    }
                 }
             }
         }
