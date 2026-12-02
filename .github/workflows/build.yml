@@ -10,7 +10,7 @@ permissions:
 
 env:
   # Public repo that holds the download link people get. Change this if your repo has another name.
-  DOWNLOADS_REPO: giftkapokola/pulse-downloads
+  DOWNLOADS_REPO: giftkapokola/pulse
   DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
 
 jobs:
