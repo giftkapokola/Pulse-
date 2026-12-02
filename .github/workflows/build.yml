@@ -32,7 +32,7 @@ jobs:
         run: |
           DIR="${{ steps.proj.outputs.dir }}"
           DEST="$DIR/app/src/main/java/com/pulse/music"
-          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt; do
+          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt; do
             SRC="$(find . -name "$f" -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DEST/*" | head -1)"
             if [ -n "$SRC" ]; then
               cp -v "$SRC" "$DEST/$f"
@@ -46,6 +46,93 @@ jobs:
             cp -v "$MAN" "$DIR/app/src/main/AndroidManifest.xml"
             echo "APPLIED AndroidManifest.xml from $MAN"
           fi
+
+      # Widget and Android Auto resources (written here so no extra files need uploading).
+      - name: Add widget and Android Auto resources
+        run: |
+          DIR="${{ steps.proj.outputs.dir }}"
+          RES="$DIR/app/src/main/res"
+          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable"
+          cat > "$RES/xml/automotive_app_desc.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <automotiveApp>
+              <uses name="media" />
+          </automotiveApp>
+          EOF
+          cat > "$RES/xml/pulse_widget_info.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="70dp"
+              android:updatePeriodMillis="0"
+              android:initialLayout="@layout/widget_player"
+              android:resizeMode="horizontal"
+              android:widgetCategory="home_screen" />
+          EOF
+          cat > "$RES/drawable/widget_bg.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#F2202020" />
+              <corners android:radius="22dp" />
+          </shape>
+          EOF
+          cat > "$RES/layout/widget_player.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/widget_root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@drawable/widget_bg"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:padding="12dp">
+              <LinearLayout
+                  android:id="@+id/widget_info"
+                  android:layout_width="0dp"
+                  android:layout_height="wrap_content"
+                  android:layout_weight="1"
+                  android:orientation="vertical">
+                  <TextView
+                      android:id="@+id/widget_title"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="#FFFFFF"
+                      android:textSize="15sp"
+                      android:textStyle="bold" />
+                  <TextView
+                      android:id="@+id/widget_artist"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="#B3FFFFFF"
+                      android:textSize="12sp" />
+              </LinearLayout>
+              <ImageButton
+                  android:id="@+id/widget_prev"
+                  android:layout_width="40dp"
+                  android:layout_height="40dp"
+                  android:background="@null"
+                  android:contentDescription="Previous"
+                  android:src="@android:drawable/ic_media_previous" />
+              <ImageButton
+                  android:id="@+id/widget_play"
+                  android:layout_width="44dp"
+                  android:layout_height="44dp"
+                  android:background="@null"
+                  android:contentDescription="Play or pause"
+                  android:src="@android:drawable/ic_media_play" />
+              <ImageButton
+                  android:id="@+id/widget_next"
+                  android:layout_width="40dp"
+                  android:layout_height="40dp"
+                  android:background="@null"
+                  android:contentDescription="Next"
+                  android:src="@android:drawable/ic_media_next" />
+          </LinearLayout>
+          EOF
 
       - uses: actions/setup-java@v4
         with:
