@@ -319,7 +319,7 @@ private class Detail(val kind: Int, val key: String) // 0 album (key = album id)
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 6 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 7 })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -425,7 +425,7 @@ fun Shell(vm: PlayerVM) {
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + "Folders").forEachIndexed { i, name ->
+                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "QuotesNova")).forEachIndexed { i, name ->
                                 // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
                                 val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
                                 Column(
@@ -489,7 +489,8 @@ fun Shell(vm: PlayerVM) {
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
                                 3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
                                 4 -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
-                                else -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
+                                5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
+                                else -> QuotesNovaTab()
                             }
                         }
                     }
