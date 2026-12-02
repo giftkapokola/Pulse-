@@ -1,0 +1,260 @@
+package com.pulse.music
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.abs
+
+data class LrcLine(val timeMs: Long, val text: String)
+
+/** [lrc] is the raw timed lyrics text (may be empty), [plain] the untimed text. */
+data class LyricsResult(val lrc: String, val plain: String, val instrumental: Boolean) {
+    val synced: List<LrcLine> by lazy { LrcLib.parseLrc(lrc) }
+    val isEmpty: Boolean get() = synced.isEmpty() && plain.isBlank() && !instrumental
+}
+
+/** Lyrics from LRCLIB (free, no account). Only called when you open the lyrics screen. */
+object LrcLib {
+    // Put your own contact (email or website) here; LRCLIB likes apps to identify themselves.
+    private const val UA = "PulseMusic/1.0 ( contact: your-email@example.com )"
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun get(url: String): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10000
+            c.readTimeout = 15000
+            c.setRequestProperty("User-Agent", UA)
+            return when (c.responseCode) {
+                200 -> c.inputStream.bufferedReader().use { it.readText() }
+                400, 404 -> null
+                else -> throw java.io.IOException("HTTP " + c.responseCode)
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun fromJson(o: JSONObject): LyricsResult = LyricsResult(
+        lrc = o.optString("syncedLyrics", "").let { if (it == "null") "" else it },
+        plain = o.optString("plainLyrics", "").let { if (it == "null") "" else it },
+        instrumental = o.optBoolean("instrumental", false)
+    )
+
+    fun fetch(title: String, artist: String, album: String, durationSec: Long): LyricsResult? {
+        val hasArtist = artist.isNotBlank() && !artist.equals("unknown", true)
+        if (hasArtist) {
+            var q = "track_name=" + enc(title) + "&artist_name=" + enc(artist)
+            if (album.isNotBlank()) q += "&album_name=" + enc(album)
+            if (durationSec > 0) q += "&duration=$durationSec"
+            val body = get("https://lrclib.net/api/get?$q")
+            if (body != null) {
+                val r = fromJson(JSONObject(body))
+                if (!r.isEmpty) return r
+            }
+        }
+        // Fallback: a looser search, picking the result closest in length to your file.
+        val body = get("https://lrclib.net/api/search?q=" + enc(if (hasArtist) "$title $artist" else title)) ?: return null
+        val arr = JSONArray(body)
+        var best: JSONObject? = null
+        var bestDiff = Long.MAX_VALUE
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val r = fromJson(o)
+            if (r.isEmpty) continue
+            val diff = if (durationSec > 0) abs(o.optDouble("duration", 0.0).toLong() - durationSec) else 0L
+            if (diff < bestDiff) { bestDiff = diff; best = o }
+        }
+        if (best == null || (durationSec > 0 && bestDiff > 10)) return null
+        return fromJson(best)
+    }
+
+    private val tag = Regex("\\[(\\d{1,3}):(\\d{1,2}(?:[.:]\\d{1,3})?)]")
+
+    fun parseLrc(text: String): List<LrcLine> {
+        if (text.isBlank()) return emptyList()
+        val out = ArrayList<LrcLine>()
+        for (raw in text.lines()) {
+            val stamps = tag.findAll(raw).toList()
+            if (stamps.isEmpty()) continue
+            val line = raw.substring(stamps.last().range.last + 1).trim()
+            for (m in stamps) {
+                val min = m.groupValues[1].toLongOrNull() ?: continue
+                val sec = m.groupValues[2].replace(':', '.').toDoubleOrNull() ?: continue
+                out.add(LrcLine(min * 60000L + (sec * 1000).toLong(), line))
+            }
+        }
+        return out.sortedBy { it.timeMs }
+    }
+}
+
+/** Lyrics already found are kept on the phone, so that song works offline afterwards. */
+class LyricsStore(ctx: Context) {
+    private val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
+    private fun file(key: String) = File(dir, key.hashCode().toUInt().toString(16) + ".json")
+
+    fun load(key: String): LyricsResult? = try {
+        val f = file(key)
+        if (!f.exists()) null else {
+            val o = JSONObject(f.readText())
+            LyricsResult(o.optString("lrc"), o.optString("plain"), o.optBoolean("instrumental"))
+        }
+    } catch (t: Throwable) { null }
+
+    fun save(key: String, r: LyricsResult) {
+        try {
+            file(key).writeText(JSONObject().put("lrc", r.lrc).put("plain", r.plain).put("instrumental", r.instrumental).toString())
+        } catch (t: Throwable) { }
+    }
+}
+
+@Composable
+fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    val ctx = LocalContext.current.applicationContext
+    val item = vm.current
+    val mediaId = item?.mediaId
+    val title = item?.mediaMetadata?.title?.toString().orEmpty()
+    val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+    val album = item?.mediaMetadata?.albumTitle?.toString().orEmpty()
+    val song = remember(mediaId, vm.songs) { vm.songs.firstOrNull { it.id.toString() == mediaId } }
+
+    var result by remember(mediaId) { mutableStateOf<LyricsResult?>(null) }
+    var loading by remember(mediaId) { mutableStateOf(true) }
+    var failed by remember(mediaId) { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(mediaId, attempt) {
+        if (item == null) return@LaunchedEffect
+        loading = true; failed = false; result = null
+        val durSec = (song?.durationMs ?: vm.duration()) / 1000
+        val key = song?.key ?: (title.lowercase() + "|" + artist.lowercase() + "|" + durSec)
+        val store = LyricsStore(ctx)
+        val cached = withContext(Dispatchers.IO) { store.load(key) }
+        if (cached != null) { result = cached; loading = false; return@LaunchedEffect }
+        try {
+            val r = withContext(Dispatchers.IO) { LrcLib.fetch(title, artist, album, durSec) }
+            if (r != null) withContext(Dispatchers.IO) { store.save(key, r) }
+            result = r ?: LyricsResult("", "", false)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            failed = true
+        }
+        loading = false
+    }
+
+    var pos by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) { pos = vm.position(); delay(250) } }
+
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text(title.ifEmpty { stringResource(R.string.lyrics) }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                if (artist.isNotEmpty()) Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+            }
+        }
+        val r = result
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when {
+                loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = PulsePink, modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.lyrics_loading), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
+                }
+                failed -> Message(stringResource(R.string.no_internet), true) { attempt++ }
+                r == null || r.isEmpty -> Message(stringResource(R.string.lyrics_none), true) { attempt++ }
+                r.instrumental && r.synced.isEmpty() && r.plain.isBlank() -> Message(stringResource(R.string.lyrics_instrumental), false) { }
+                r.synced.isNotEmpty() -> {
+                    val lines = r.synced
+                    val current = remember(pos, lines) { lines.indexOfLast { it.timeMs <= pos + 150 } }
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(current) { if (current >= 0) listState.animateScrollToItem(maxOf(0, current - 2)) }
+                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 240.dp)) {
+                        itemsIndexed(lines) { i, l ->
+                            Text(
+                                l.text.ifEmpty { "\u266A" },
+                                Modifier.fillMaxWidth().clickable { vm.seekTo(l.timeMs) }.padding(vertical = 10.dp),
+                                fontSize = 22.sp, lineHeight = 30.sp,
+                                fontWeight = if (i == current) FontWeight.Bold else FontWeight.Medium,
+                                color = if (i == current) Color.White else Color.White.copy(alpha = 0.4f)
+                            )
+                        }
+                    }
+                }
+                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    Text(r.plain, fontSize = 20.sp, lineHeight = 30.sp, color = Color.White.copy(alpha = 0.9f))
+                    Spacer(Modifier.height(40.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Message(text: String, retry: Boolean, onRetry: () -> Unit) {
+    Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp, textAlign = TextAlign.Center)
+        if (retry) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = PulsePink, contentColor = Color.White)) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+    }
+}

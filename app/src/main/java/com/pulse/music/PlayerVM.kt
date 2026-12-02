@@ -147,7 +147,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (loading) return
         loading = true
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { Library.load(getApplication()) }
+            val list = withContext(Dispatchers.IO) { SongFixStore(getApplication()).applyAll(Library.load(getApplication())) }
             byId = list.associateBy { it.id }
             byKey = list.associateBy { it.key }
             migratePlaylistKeys()
@@ -157,6 +157,24 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             loading = false
             loaded = true
         }
+    }
+
+    /** Saves a correction (kept in the app only) and updates every list right away. */
+    fun fixSong(song: Song, title: String, artist: String, album: String, art: String = song.artOverride) {
+        val orig = song.key
+        SongFixStore(getApplication()).put(orig, title, artist, album, art)
+        val updated = song.copy(title = title, artist = artist, album = album, fixKey = orig, artOverride = art)
+        songs = songs.map { if (it.id == updated.id) updated else it }
+        byId = songs.associateBy { it.id }
+        byKey = songs.associateBy { it.key }
+        albums = Library.albums(songs)
+        artists = Library.artists(songs)
+    }
+
+    fun resetSongFix(song: Song) {
+        SongFixStore(getApplication()).remove(song.key)
+        CoverArt.delete(song.artOverride)
+        refresh()
     }
 
     // ---- playback -----------------------------------------------------------------------------

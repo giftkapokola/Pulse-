@@ -15,12 +15,17 @@ data class Song(
     val albumId: Long,
     val durationMs: Long,
     val track: Int,
-    val dateAdded: Long = 0L
+    val dateAdded: Long = 0L,
+    /** Set when you corrected this song: the original key, so playlists keep working. */
+    val fixKey: String = "",
+    /** A cover picture you picked (file:// address inside the app). Empty = the phone's own art. */
+    val artOverride: String = ""
 ) {
     /** Stays the same if MediaStore hands out new ids (rescan, restore on a new phone). */
-    val key: String get() = "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}"
+    val key: String get() = fixKey.ifEmpty { "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}" }
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-    val artUri: Uri get() = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
+    val artUri: Uri get() = if (artOverride.isNotEmpty()) Uri.parse(artOverride)
+        else ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
 
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id.toString())

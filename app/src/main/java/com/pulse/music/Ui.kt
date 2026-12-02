@@ -22,6 +22,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -385,6 +387,7 @@ fun Shell(vm: PlayerVM) {
             onClose = { showSort = false }
         )
     }
+    SongFixHost.song?.let { SongFixSheet(vm, it) }
     if (showQueue) QueueDialog(vm) { showQueue = false }
     val song = pickSong
     if (song != null) AddToPlaylistDialog(vm, song) { pickSong = null }
@@ -397,13 +400,15 @@ private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List
     listOf<Pair<String, () -> Unit>>(
         stringResource(R.string.menu_play_next) to { vm.playNext(song) },
         stringResource(R.string.menu_add_queue) to { vm.addToQueue(song) },
-        stringResource(R.string.menu_add_playlist) to { onAdd(song) }
+        stringResource(R.string.menu_add_playlist) to { onAdd(song) },
+        stringResource(R.string.edit_song) to { SongFixHost.song = song }
     ) + extra
 
 private fun menuIcon(index: Int) = when (index) {
     0 -> Icons.Filled.SkipNext
     1 -> Icons.Filled.QueueMusic
     2 -> Icons.Filled.Add
+    3 -> Icons.Filled.Edit
     else -> Icons.Filled.Delete
 }
 
@@ -801,6 +806,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -854,6 +860,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showSleep = true }) { Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (sleepLeft > 0) PulsePink else Color.White.copy(alpha = .85f)) }
+                    IconButton(onClick = { showLyrics = true }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = Color.White.copy(alpha = .85f)) }
                     IconButton(onClick = { showEq = true }) { Icon(Icons.Filled.Equalizer, "Sound effects", tint = Color.White.copy(alpha = .85f)) }
                     IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
                 }
@@ -889,6 +896,9 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     if (showSleep) {
         BackHandler { showSleep = false }
         Surface(Modifier.fillMaxSize(), color = Color.Black) { SleepTimerPage(vm, sleepLeft > 0) { showSleep = false } }
+    }
+    if (showLyrics) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) { LyricsPage(vm) { showLyrics = false } }
     }
     if (showEq) {
         BackHandler { showEq = false }
