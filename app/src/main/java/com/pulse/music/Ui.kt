@@ -1,5 +1,14 @@
 package com.pulse.music
 
+import androidx.compose.animation.core.animateFloatAsState
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import android.util.Size
+import android.os.Build
+import android.media.MediaMetadataRetriever
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.content.Context
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.rememberPagerState
@@ -177,6 +186,47 @@ fun Art(model: Any?, modifier: Modifier, radius: Dp = 10.dp) {
 
 /** Keys of songs that have lyrics, so every list can show the "Lyric" badge. */
 val LocalLyricKeys = compositionLocalOf<Set<String>> { emptySet() }
+
+/** The sharpest cover we can get: the picture inside the file, then a big thumbnail, then the small one. */
+private fun loadBigArt(ctx: Context, uri: Uri): Bitmap? {
+    try {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(ctx, uri)
+            val b = r.embeddedPicture
+            if (b != null) {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(b, 0, b.size, o)
+                var s = 1
+                while (o.outWidth / s > 1600 && o.outWidth > 0) s *= 2
+                val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = s })
+                if (bmp != null) return bmp
+            }
+        } finally {
+            r.release()
+        }
+    } catch (t: Throwable) { }
+    if (Build.VERSION.SDK_INT >= 29) {
+        try { return ctx.contentResolver.loadThumbnail(uri, Size(1080, 1080), null) } catch (t: Throwable) { }
+    }
+    return null
+}
+
+@Composable
+private fun rememberBigArt(vm: PlayerVM): Any? {
+    val ctx = LocalContext.current.applicationContext
+    val item = vm.current
+    val id = item?.mediaId
+    val song = remember(id, vm.songs) { vm.songs.firstOrNull { it.id.toString() == id } }
+    val fallback: Any? = song?.artUri ?: item?.mediaMetadata?.artworkUri
+    var model by remember(id, song?.artOverride) { mutableStateOf(fallback) }
+    LaunchedEffect(id, song?.artOverride) {
+        if (song == null || song.artOverride.isNotEmpty()) return@LaunchedEffect // a downloaded cover is already sharp
+        val bmp = withContext(Dispatchers.IO) { loadBigArt(ctx, song.uri) }
+        if (bmp != null) model = bmp
+    }
+    return model
+}
 
 // ---- entry: permission, then the app ------------------------------------------------------------------
 
@@ -863,20 +913,27 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     }
 
     val item = vm.current
+    val lyricsUi = rememberLyricsUi(vm)
+    val pagerState = rememberPagerState(pageCount = { 2 })
+    val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.55f else 0f, label = "lyricsDim")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
 
     Surface(Modifier.fillMaxSize(), color = Color.Black) {
         Box(Modifier.fillMaxSize()) {
             // Full-screen artwork backdrop inspired by the reference player.
-            Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxSize(), 0.dp)
+            Art(rememberBigArt(vm), Modifier.fillMaxSize(), 0.dp)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = .62f),
-                .38f to Color.Black.copy(alpha = .25f),
+                0f to Color.Black.copy(alpha = .50f),
+                .22f to Color.Black.copy(alpha = .06f),
+                .50f to Color.Black.copy(alpha = .10f),
+                .78f to Color.Black.copy(alpha = .62f),
                 1f to Color.Black.copy(alpha = .94f)
             )))
+            // darkens the cover a little while the full lyrics page is showing
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
+                .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
@@ -888,24 +945,14 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                     Spacer(Modifier.size(48.dp))
                 }
-                Spacer(Modifier.weight(1f, fill = true))
-                // A restrained artwork tile keeps the track identifiable over the immersive backdrop.
-                val lyricsUi = rememberLyricsUi(vm)
-                val pagerState = rememberPagerState(pageCount = { 2 })
-                HorizontalPager(pagerState, Modifier.fillMaxWidth(.9f).aspectRatio(1f)) { page ->
+                // The cover fills the screen; the lyrics sit right on it. Swipe left for the full timed lyrics.
+                HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
                     if (page == 0) {
                         Box(Modifier.fillMaxSize()) {
-                            Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxSize(), 24.dp)
-                            Box(
-                                Modifier.align(Alignment.BottomStart).fillMaxWidth().clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-                                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = .7f)))
-                                    .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 14.dp)
-                            ) { LyricsPreview(vm, lyricsUi, Modifier.fillMaxWidth()) }
+                            LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
                         }
                     } else {
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .55f))) {
-                            LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 20.sp, bottomPad = 120.dp, lead = 1)
-                        }
+                        LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 22.sp, bottomPad = 80.dp, lead = 2)
                     }
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -916,7 +963,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
                 Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,

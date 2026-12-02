@@ -1,5 +1,8 @@
 package com.pulse.music
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -297,17 +300,20 @@ fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSi
     }
 }
 
-/** Two lines (this one and the next) shown over the cover while playing. Nothing for songs without timed lyrics. */
+/** The line being sung and the next two, shown right on the cover while playing. Nothing for songs without timed lyrics. */
 @Composable
 fun LyricsPreview(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier) {
     val lines = ui.result?.synced ?: emptyList()
     if (lines.isEmpty()) return
     val pos = rememberPosition(vm)
     val cur = lines.indexOfLast { it.timeMs <= pos + 150 }
+    val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 2f), 12f))
     Column(modifier) {
-        if (cur >= 0) Text(lines[cur].text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        val next = lines.getOrNull(cur + 1)
-        if (next != null) Text(next.text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.55f))
+        if (cur >= 0) Text(lines[cur].text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = shadow, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        for (k in 1..2) {
+            val l = lines.getOrNull(cur + k) ?: continue
+            Text(l.text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = shadow, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = if (k == 1) 0.6f else 0.4f))
+        }
     }
 }
 
