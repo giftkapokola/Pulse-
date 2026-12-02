@@ -46,6 +46,16 @@ data class AlbumInfo(val id: Long, val name: String, val artist: String, val son
 data class ArtistInfo(val name: String, val songs: List<Song>)
 data class Playlist(val name: String, val ids: List<Long>, val keys: List<String> = emptyList())
 
+/** Songs shorter than this are hidden from every list (kept on the phone, never touches your files). */
+object MinDuration {
+    private const val SP = "pulse_min_duration"
+    const val DEFAULT_SEC = 10
+    val options = listOf(10, 30, 60, 90, 120, 180)
+
+    fun get(ctx: Context): Int = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getInt("sec", DEFAULT_SEC)
+    fun set(ctx: Context, sec: Int) { ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putInt("sec", sec).apply() }
+}
+
 object Library {
     fun load(ctx: Context): List<Song> {
         val out = ArrayList<Song>()
@@ -59,7 +69,7 @@ object Library {
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DATE_ADDED
         )
-        val sel = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 10000"
+        val sel = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${MinDuration.get(ctx) * 1000L}"
         try {
             ctx.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj, sel, null,

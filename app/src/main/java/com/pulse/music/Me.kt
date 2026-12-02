@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,7 +76,7 @@ private fun playingTime(ms: Long): String {
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
-    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan
+    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = 0 }
     when (page) {
@@ -86,6 +87,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         5 -> SleepTimerPage(vm, vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()) { page = 0 }
         6 -> StylePage(vm) { page = 0 }
         7 -> ScanPage(vm) { page = 0 }
+        8 -> MinDurationPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -147,6 +149,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             MenuRow(stringResource(R.string.eq_sound), Icons.Filled.Equalizer) { openPage(2) }
             MenuRow(stringResource(R.string.language), Icons.Filled.Info) { openPage(4) }
             MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { openPage(5) }
+            MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
@@ -248,6 +251,41 @@ private fun ScanPage(vm: PlayerVM, onBack: () -> Unit) {
                 Spacer(Modifier.height(28.dp))
                 Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) { Text(stringResource(R.string.done), color = Color.White) }
             }
+        }
+    }
+}
+
+@Composable
+private fun MinDurationPage(vm: PlayerVM, onBack: () -> Unit) {
+    fun label(sec: Int) = if (sec < 60) "$sec seconds" else if (sec % 60 == 0) "${sec / 60} min" else "${sec / 60} min ${sec % 60} s"
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Hide short songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Text(
+            "Songs shorter than this are hidden from all lists. Your files are not touched.",
+            Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontSize = 15.sp, lineHeight = 21.sp, color = Color.White.copy(alpha = 0.6f)
+        )
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            MinDuration.options.forEach { sec ->
+                val selected = vm.minDurationSec == sec
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.chooseMinDuration(sec) }.padding(horizontal = 22.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (sec == MinDuration.DEFAULT_SEC) label(sec) + " (default)" else label(sec),
+                        Modifier.weight(1f), fontSize = 17.sp, color = if (selected) PulsePink else Color.White
+                    )
+                    if (selected) Icon(Icons.Filled.Check, null, tint = PulsePink, modifier = Modifier.size(22.dp))
+                }
+            }
+            Text(
+                stringResource(R.string.songs_on_phone, vm.songs.size),
+                Modifier.padding(horizontal = 22.dp, vertical = 16.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.5f)
+            )
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }

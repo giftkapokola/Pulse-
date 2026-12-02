@@ -55,6 +55,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun markLyrics(key: String) { if (key !in lyricKeys) lyricKeys = lyricKeys + key }
     var loaded by mutableStateOf(false); private set
 
+    /** Songs shorter than this many seconds are hidden (voice notes, ringtones, clips). */
+    var minDurationSec by mutableStateOf(MinDuration.get(app)); private set
+    fun chooseMinDuration(sec: Int) {
+        minDurationSec = sec
+        MinDuration.set(getApplication(), sec)
+        viewModelScope.launch {
+            while (loading) delay(100) // a scan is running: wait, then scan again with the new length
+            refresh()
+        }
+    }
+
     private val playStats = PlayStats(app)
     /** Plays per song key; a play counts after 30 seconds of listening (or half of a short song). */
     var playCounts by mutableStateOf(playStats.load()); private set
