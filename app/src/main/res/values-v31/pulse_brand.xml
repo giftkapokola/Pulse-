@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Pulse.Starting" parent="Theme.Pulse">
+        <item name="android:windowBackground">@color/pulse_icon_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/pulse_icon_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+    </style>
+</resources>
