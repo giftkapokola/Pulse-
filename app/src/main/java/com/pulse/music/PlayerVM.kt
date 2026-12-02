@@ -134,10 +134,41 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var extras by mutableStateOf(Bundle.EMPTY); private set
 
     // look and stats (the Me screen)
-    var style by mutableStateOf(prefs.style); private set
+    var style by mutableStateOf(initialStyle(app)); private set
+
+    private fun initialStyle(app: Application): Int {
+        ThemeStore.load(app)
+        return resolveStyle()
+    }
+
+    /** The saved theme is found by name, so adding or removing themes never changes which one is picked. */
+    private fun resolveStyle(): Int {
+        val n = prefs.styleName
+        val i = if (n.isEmpty()) -1 else HeaderStyles.indexOfFirst { it.name == n }
+        return if (i >= 0) i else prefs.style.coerceIn(0, HeaderStyles.lastIndex)
+    }
+
+    fun downloadThemes(onDone: (Int?) -> Unit) {
+        viewModelScope.launch {
+            val n = withContext(Dispatchers.IO) { ThemeStore.download(getApplication()) }
+            if (n != null) { ThemeStore.load(getApplication()); style = resolveStyle() }
+            onDone(n)
+        }
+    }
+
+    fun createTheme(name: String, colors: List<androidx.compose.ui.graphics.Color>): Boolean {
+        if (!ThemeStore.addDiy(getApplication(), name, colors)) return false
+        chooseStyle(HeaderStyles.indexOfFirst { it.name == name.trim() }.coerceAtLeast(0))
+        return true
+    }
+
+    fun deleteTheme(name: String) {
+        ThemeStore.deleteDiy(getApplication(), name)
+        style = resolveStyle()
+    }
     var playedMs by mutableStateOf(prefs.playedMs); private set
 
-    fun chooseStyle(i: Int) { style = i; prefs.style = i }
+    fun chooseStyle(i: Int) { style = i; prefs.style = i; prefs.styleName = HeaderStyles.getOrNull(i)?.name ?: "" }
 
     var hideNav by mutableStateOf(prefs.hideNav); private set
     fun chooseHideNav(on: Boolean) { hideNav = on; prefs.hideNav = on }
@@ -511,6 +542,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             playlists = store.load()
             playCounts = playStats.load()
             dayMs = favStore.loadDays()
+            ThemeStore.load(getApplication()); style = resolveStyle()
             favorites = favStore.loadFavs()
             history = favStore.loadHistory()
             refresh() // re-applies the song fixes

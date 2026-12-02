@@ -67,6 +67,9 @@ class Prefs(ctx: Context) {
     var eqCustom: String
         get() = sp.getString("eq_custom", "[]") ?: "[]"
         set(v) { sp.edit().putString("eq_custom", v).apply() }
+    var styleName: String
+        get() = sp.getString("style_name", "") ?: ""
+        set(v) { sp.edit().putString("style_name", v).apply() }
     var coverHeader: Boolean
         get() = sp.getBoolean("cover_header", false)
         set(v) { sp.edit().putBoolean("cover_header", v).apply() }
@@ -122,6 +125,7 @@ object Backup {
         prefsJson(ctx, "pulse_play_counts", "all")?.let { o.put("counts", JSONObject(it)) }
         prefsJson(ctx, "pulse_favs", "favs")?.let { o.put("favs", JSONArray(it)) }
         prefsJson(ctx, "pulse_favs", "history")?.let { o.put("history", JSONArray(it)) }
+        prefsJson(ctx, "pulse_themes", "diy")?.let { o.put("themes_diy", JSONArray(it)) }
         prefsJson(ctx, "pulse_favs", "days")?.let { o.put("days", JSONObject(it)) }
         prefsJson(ctx, "pulse_lyrics_prefs", "offsets")?.let { o.put("lyric_offsets", JSONObject(it)) }
         return o.toString()
@@ -140,6 +144,7 @@ object Backup {
         put("pulse_favs", "favs", o.optJSONArray("favs"))
         put("pulse_favs", "history", o.optJSONArray("history"))
         put("pulse_favs", "days", o.optJSONObject("days"))
+        put("pulse_themes", "diy", o.optJSONArray("themes_diy"))
         put("pulse_lyrics_prefs", "offsets", o.optJSONObject("lyric_offsets"))
         return true
     }

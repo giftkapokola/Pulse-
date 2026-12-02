@@ -71,15 +71,19 @@ fun PulseTheme(content: @Composable () -> Unit) {
 
 // ---- header looks (Style Center) -----------------------------------------------------------------------
 
-class HeaderStyle(val name: String, val colors: List<Color>)
+/** source: 0 = built in, 1 = downloaded, 2 = made by the person. */
+class HeaderStyle(val name: String, val colors: List<Color>, val source: Int = 0)
 
-val HeaderStyles = listOf(
+private val BuiltInStyles = listOf(
     HeaderStyle("Sunset", listOf(Color(0xFFE8731A), Color(0xFFE5235A), Color(0xFFA020C0), Color(0xFF3A1478))),
     HeaderStyle("Ocean", listOf(Color(0xFF16A6C9), Color(0xFF2F6BE0), Color(0xFF5A2FC0), Color(0xFF221060))),
     HeaderStyle("Forest", listOf(Color(0xFFB8C21A), Color(0xFF2FA862), Color(0xFF127A6A), Color(0xFF0B3A44))),
     HeaderStyle("Berry", listOf(Color(0xFFFF5C8A), Color(0xFFD1239E), Color(0xFF7A1FB8), Color(0xFF2E1065))),
     HeaderStyle("Midnight", listOf(Color(0xFF4A5568), Color(0xFF2D3748), Color(0xFF1A202C), Color(0xFF0B0E14)))
 )
+
+/** Built-in themes, then downloaded ones, then the person's own. */
+val HeaderStyles: List<HeaderStyle> get() = BuiltInStyles + ThemeStore.online + ThemeStore.diy
 
 /** Diagonal colour wash that fades to black at the bottom, like the Muso header. */
 fun headerBrushes(style: Int): Pair<Brush, Brush> {
