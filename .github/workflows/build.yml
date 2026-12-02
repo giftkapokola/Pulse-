@@ -32,7 +32,7 @@ jobs:
         run: |
           DIR="${{ steps.proj.outputs.dir }}"
           DEST="$DIR/app/src/main/java/com/pulse/music"
-          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt; do
+          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt Theme.kt Themes.kt Splash.kt; do
             SRC="$(find . -name "$f" -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DEST/*" | head -1)"
             if [ -n "$SRC" ]; then
               cp -v "$SRC" "$DEST/$f"
@@ -46,6 +46,14 @@ jobs:
             cp -v "$MAN" "$DIR/app/src/main/AndroidManifest.xml"
             echo "APPLIED AndroidManifest.xml from $MAN"
           fi
+
+      # Logo / splash resources: copy any uploaded res folders over the project.
+      - name: Apply logo and splash resources
+        run: |
+          DIR="${{ steps.proj.outputs.dir }}"
+          for d in $(find . -type d -path '*/app/src/main/res' -not -path './.git/*' -not -path "$DIR/*" | head -1); do
+            cp -rv "$d"/. "$DIR/app/src/main/res/"
+          done
 
       # Widget and Android Auto resources (written here so no extra files need uploading).
       - name: Add widget and Android Auto resources
