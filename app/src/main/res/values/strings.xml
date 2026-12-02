@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Pulse Music</string>
+    <string name="app_name" translatable="false">Pulse Music</string>
     <string name="tab_for_you">For you</string>
     <string name="tab_songs">Songs</string>
     <string name="tab_albums">Albums</string>
@@ -52,7 +52,7 @@
     <string name="vol_norm_body">Evens out the loudness of quiet and loud songs.</string>
     <string name="app_info">App info and permissions</string>
     <string name="about_desc">An offline music player. It plays the songs on your phone.</string>
-    <string name="about_privacy">No account. Your music stays on your device. The internet is only used when you tap Search online for song info.</string>
+    <string name="about_privacy">No account. Your music stays on your device. The internet is only used to look up song info and lyrics: automatically in the background while Auto-fix is on, and when you tap Search online or open lyrics. Only the title, artist, album and length are sent.</string>
     <string name="version_fmt">Version %s</string>
     <string name="version_label">Version</string>
     <string name="eq_effects">Effects</string>
@@ -132,5 +132,20 @@
     <string name="lyrics_none">No lyrics found for this song.</string>
     <string name="lyrics_instrumental">This song is instrumental.</string>
     <string name="retry">Try again</string>
+    <string name="fix_songs">Fix songs</string>
+    <string name="auto_fix">Auto-fix</string>
+    <string name="auto_fix_desc">Fix and get correct song title, artist, lyrics, cover, album</string>
+    <string name="song_fix_n">Song fix (%d)</string>
+    <string name="after_fix">After fix</string>
+    <string name="undo_fix">Undo fix</string>
+    <string name="original">Original</string>
+    <string name="fix_lbl_song">Song:</string>
+    <string name="fix_lbl_artist">Artist:</string>
+    <string name="fix_lbl_album">Album:</string>
+    <string name="fix_tag_cover">Cover</string>
+    <string name="fix_tag_album">Album</string>
+    <string name="lyric_badge">Lyric</string>
+    <string name="fix_none">No fixed songs yet. Auto-fix will correct songs with missing info, or use Edit on any song.</string>
 </resources>
-        
+
+                                                                                                               
