@@ -52,7 +52,7 @@
     <string name="vol_norm_body">Evens out the loudness of quiet and loud songs.</string>
     <string name="app_info">App info and permissions</string>
     <string name="about_desc">An offline music player. It plays the songs on your phone.</string>
-    <string name="about_privacy">No account, nothing leaves your device.</string>
+    <string name="about_privacy">No account. Your music stays on your device. The internet is only used when you tap Search online for song info.</string>
     <string name="version_fmt">Version %s</string>
     <string name="version_label">Version</string>
     <string name="eq_effects">Effects</string>
@@ -118,4 +118,19 @@
     <string name="order">Order</string>
     <string name="ascending">Ascending</string>
     <string name="descending">Descending</string>
+    <string name="edit_song">Edit</string>
+    <string name="fix_song_title">Fix song info</string>
+    <string name="field_title">Title</string>
+    <string name="search_online">Search online</string>
+    <string name="searching">Searching…</string>
+    <string name="no_matches">No matches found. Try changing the title or artist.</string>
+    <string name="no_internet">Could not reach the server. Check your internet connection.</string>
+    <string name="tap_match">Tap a result to fill in the details, then Save.</string>
+    <string name="reset_original">Reset to original</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="lyrics_loading">Finding lyrics…</string>
+    <string name="lyrics_none">No lyrics found for this song.</string>
+    <string name="lyrics_instrumental">This song is instrumental.</string>
+    <string name="retry">Try again</string>
 </resources>
+        
