@@ -3,6 +3,7 @@ package com.pulse.music
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +40,19 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private data class DailyQuote(val text: String, val author: String, val tag: String)
+private data class DailyQuote(val text: String, val author: String, val tag: String, val link: String)
+
+private const val SITE = "https://www.quotesnova.com"
+
+private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
+
+private fun quoteLink(q: JSONObject): String {
+    val url = q.str("url")
+    if (url.startsWith("http")) return url
+    if (url.startsWith("/")) return SITE + url
+    val slug = q.str("slug")
+    return if (slug.isNotBlank()) "$SITE/quote/$slug" else SITE
+}
 
 private suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
     val conn = URL("https://www.quotesnova.com/api/qotd").openConnection() as HttpURLConnection
@@ -49,7 +66,8 @@ private suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.
         DailyQuote(
             text = q.optString("text"),
             author = q.optString("author"),
-            tag = q.optString("tag")
+            tag = q.optString("tag"),
+            link = quoteLink(q)
         )
     } catch (e: Exception) {
         null
@@ -61,6 +79,7 @@ private suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.
 /** Tab that shows the QuotesNova quote of the day. */
 @Composable
 fun QuotesNovaTab() {
+    val ctx = LocalContext.current
     var quote by remember { mutableStateOf<DailyQuote?>(null) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -106,6 +125,23 @@ fun QuotesNovaTab() {
                         Text("#" + q.tag, color = Color(0xFFB66FF9), fontSize = 13.sp)
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuotePill("Share", filled = false) {
+                        val text = "\u201C" + q.text + "\u201D\n\u2014 " + q.author + "\n\n" + q.link
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                        try {
+                            ctx.startActivity(Intent.createChooser(send, "Share quote").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e: Exception) {
+                        }
+                    }
+                    QuotePill("Open on site", filled = false) {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(q.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e: Exception) {
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -118,4 +154,16 @@ fun QuotesNovaTab() {
         Spacer(Modifier.height(10.dp))
         Text("from quotesnova.com", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
     }
+}
+
+@Composable
+private fun QuotePill(label: String, filled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        label,
+        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(shape)
+            .then(if (filled) Modifier.background(Color(0xFFA452F6)) else Modifier.border(1.dp, Color(0xFFA452F6), shape))
+            .clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 10.dp)
+    )
 }
