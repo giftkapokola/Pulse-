@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+env:
+  # Public repo that holds the download link people get. Change this if your repo has another name.
+  DOWNLOADS_REPO: giftkapokola/pulse-downloads
+  DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -220,3 +225,15 @@ jobs:
           files: |
             PulseMusic.apk
             PulseMusic.aab
+
+      # Also puts the APK in the public downloads repo, so the share link always gives the newest version.
+      - name: Publish APK to the public downloads repo
+        if: env.DOWNLOADS_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.DOWNLOADS_REPO }}
+          token: ${{ env.DOWNLOADS_TOKEN }}
+          tag_name: v1.0.${{ github.run_number }}
+          name: Pulse Music v1.0.${{ github.run_number }}
+          prerelease: ${{ steps.key.outputs.own_key != 'true' }}
+          files: PulseMusic.apk
