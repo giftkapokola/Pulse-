@@ -151,10 +151,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (loading) return
         loading = true
         viewModelScope.launch {
-            val (list, withLyrics) = withContext(Dispatchers.IO) {
-                val l = SongFixStore(getApplication()).applyAll(Library.load(getApplication()))
-                l to LyricsStore(getApplication()).keysWithLyrics(l)
+            val (raw, withLyrics) = withContext(Dispatchers.IO) {
+                val r = Library.load(getApplication())
+                r to LyricsStore(getApplication()).keysWithLyrics(SongFixStore(getApplication()).applyAll(r))
             }
+            // Apply the fixes again here, on the main thread: a fix saved while the library was loading is not lost.
+            val list = SongFixStore(getApplication()).applyAll(raw)
             lyricKeys = withLyrics
             byId = list.associateBy { it.id }
             byKey = list.associateBy { it.key }
@@ -200,6 +202,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         byKey = songs.associateBy { it.key }
         albums = Library.albums(songs)
         artists = Library.artists(songs)
+        AutoLyrics.forget(getApplication(), orig) // new name: let auto-lyrics try this song again
+        autoFixSongs()                           // does nothing if a run is already going
     }
 
     fun resetSongFix(song: Song) {

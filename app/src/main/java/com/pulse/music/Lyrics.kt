@@ -179,6 +179,17 @@ object AutoLyrics {
     private const val SP = "pulse_auto_lyrics"
     private const val MAX_PER_RUN = 200
 
+    // keys forgotten while a run is going, so that run does not write them back
+    private val forgotten: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Call after a song was fixed: its lyrics get looked up again with the new name. */
+    fun forget(ctx: Context, key: String) {
+        forgotten.add(key)
+        val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+        val tried = HashSet(sp.getStringSet("tried", emptySet()) ?: emptySet())
+        if (tried.remove(key)) sp.edit().putStringSet("tried", tried).apply()
+    }
+
     suspend fun run(ctx: Context, songs: List<Song>, onFound: (String) -> Unit) {
         if (!AutoFix.enabled(ctx)) return
         val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
@@ -201,6 +212,7 @@ object AutoLyrics {
                 if (r.synced.isNotEmpty() || r.plain.isNotBlank()) onFound(s.key)
             }
             tried.add(s.key)
+            if (forgotten.isNotEmpty()) { tried.removeAll(forgotten); forgotten.clear() }
             sp.edit().putStringSet("tried", HashSet(tried)).apply()
             delay(500)
         }
@@ -215,17 +227,18 @@ fun rememberLyricsUi(vm: PlayerVM): LyricsUi {
     val ctx = LocalContext.current.applicationContext
     val item = vm.current
     val mediaId = item?.mediaId
-    val title = item?.mediaMetadata?.title?.toString().orEmpty()
-    val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
-    val album = item?.mediaMetadata?.albumTitle?.toString().orEmpty()
     val song = remember(mediaId, vm.songs) { vm.songs.firstOrNull { it.id.toString() == mediaId } }
+    // Prefer the library copy: it has your fixes, while the queued MediaItem keeps the name it was queued with.
+    val title = song?.title ?: item?.mediaMetadata?.title?.toString().orEmpty()
+    val artist = song?.artist ?: item?.mediaMetadata?.artist?.toString().orEmpty()
+    val album = song?.album ?: item?.mediaMetadata?.albumTitle?.toString().orEmpty()
 
     var result by remember(mediaId) { mutableStateOf<LyricsResult?>(null) }
     var loading by remember(mediaId) { mutableStateOf(true) }
     var failed by remember(mediaId) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(mediaId, attempt) {
+    LaunchedEffect(mediaId, attempt, title, artist) {
         if (item == null) return@LaunchedEffect
         loading = true; failed = false; result = null
         val durSec = (song?.durationMs ?: vm.duration()) / 1000

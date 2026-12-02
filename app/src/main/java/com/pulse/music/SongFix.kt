@@ -76,11 +76,19 @@ object MusicBrainz {
 
     private fun clean(s: String) = s.replace("\"", " ").replace("\\", " ").trim()
 
-    fun search(title: String, artist: String, durationMs: Long): List<SongMatch> {
+    /** [loose] = no exact-phrase quotes, for titles that still carry a little noise. Results are still checked by the caller. */
+    fun search(title: String, artist: String, durationMs: Long, loose: Boolean = false): List<SongMatch> {
         val q = buildString {
-            append("recording:\"").append(clean(title)).append("\"")
+            val t = clean(title)
             val a = clean(artist)
-            if (a.isNotEmpty() && !a.startsWith("unknown", true)) append(" AND artist:\"").append(a).append("\"")
+            val hasA = a.isNotEmpty() && !a.startsWith("unknown", true)
+            if (loose) {
+                append("recording:(").append(t.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" AND ")).append(")")
+                if (hasA) append(" AND artist:(").append(a.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" AND ")).append(")")
+            } else {
+                append("recording:\"").append(t).append("\"")
+                if (hasA) append(" AND artist:\"").append(a).append("\"")
+            }
         }
         val url = URL("https://musicbrainz.org/ws/2/recording?query=" + URLEncoder.encode(q, "UTF-8") + "&fmt=json&limit=15")
         val c = url.openConnection() as HttpURLConnection
@@ -166,8 +174,17 @@ object AutoFix {
     fun enabled(ctx: Context) = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("on", true)
     fun setEnabled(ctx: Context, on: Boolean) { ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply() }
 
-    private fun loadChecked(ctx: Context): MutableSet<String> =
-        HashSet(ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getStringSet("checked", emptySet()) ?: emptySet())
+    /** Raise this when the matching gets better: every song then gets one more automatic try. */
+    private const val LOGIC_VERSION = 2
+
+    private fun loadChecked(ctx: Context): MutableSet<String> {
+        val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+        if (sp.getInt("logic", 1) < LOGIC_VERSION) {
+            sp.edit().remove("checked").putInt("logic", LOGIC_VERSION).apply()
+            return HashSet()
+        }
+        return HashSet(sp.getStringSet("checked", emptySet()) ?: emptySet())
+    }
 
     private fun saveChecked(ctx: Context, set: Set<String>) {
         ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putStringSet("checked", HashSet(set)).apply()
@@ -176,6 +193,9 @@ object AutoFix {
     private val ext = Regex("""\.(mp3|m4a|flac|ogg|wav|aac|opus|wma)$""", RegexOption.IGNORE_CASE)
     private val lead = Regex("""^\s*\d{1,3}\s*[-._)]\s*""")
     private val junk = Regex("""\s*[\(\[](official|lyric|lyrics|audio|video|music video|hd|hq|free download|full song)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
+    // unbracketed "Official Music Video ...", "(48k)" / "(320kbps)" and a trailing date/number like 080816
+    private val tail = Regex("""\s*[\(\[]?\s*(official\s+(music\s+|lyric\s+)?|music\s+|lyric\s+)(video|audio)\b.*$|\s*[\(\[]\s*\d+\s*k(bps)?\s*[\)\]]|\s+\d{5,8}$""", RegexOption.IGNORE_CASE)
+    private val spaces = Regex("""\s+""")
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
     private fun isUnknown(s: String) = s.isBlank() || s.startsWith("unknown", true)
@@ -186,7 +206,9 @@ object AutoFix {
 
     /** Best guess of (artist, title) from what the file says, e.g. "03_Artist - Song.mp3". */
     private fun guess(s: Song): Pair<String, String> {
-        var t = s.title.replace(ext, "").replace('_', ' ').replace(lead, "").replace(junk, "").trim()
+        // order matters: strip "76_" BEFORE the underscores turn into spaces, then remove noise
+        var t = s.title.replace(ext, "").replace(lead, "").replace('_', ' ')
+            .replace(junk, "").replace(tail, "").replace(spaces, " ").trim()
         var a = if (isUnknown(s.artist)) "" else s.artist
         val i = t.indexOf(" - ")
         if (i > 0) {
@@ -223,7 +245,18 @@ object AutoFix {
             } catch (e: Throwable) {
                 return // offline or blocked: leave the rest for next time
             }
-            val m = pick(results, t, a, s.durationMs)
+            var m = pick(results, t, a, s.durationMs)
+            if (m == null) {
+                delay(1100) // MusicBrainz: about one request per second
+                val loose = try {
+                    withContext(Dispatchers.IO) { MusicBrainz.search(t, a, s.durationMs, loose = true) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    return
+                }
+                m = pick(loose, t, a, s.durationMs)
+            }
             if (m != null) {
                 val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, m.releaseId) } ?: ""
                 onFix(s.id, m, art)
@@ -245,9 +278,14 @@ class SongFixStore(ctx: Context) {
     fun applyAll(list: List<Song>): List<Song> {
         val m = all()
         if (m.length() == 0) return list
-        return list.map { s ->
+        var dirty = false
+        val out = list.map { s ->
             val o = m.optJSONObject(s.key)
             if (o == null) s else {
+                // older entries have no "original": the raw value from the phone is the original
+                if (o.optString("o_title", "").isEmpty()) { o.put("o_title", s.title); dirty = true }
+                if (o.optString("o_artist", "").isEmpty()) { o.put("o_artist", s.artist); dirty = true }
+                if (o.optString("o_album", "").isEmpty()) { o.put("o_album", s.album); dirty = true }
                 val art = o.optString("art", "")
                 val artOk = art.isNotEmpty() && java.io.File(android.net.Uri.parse(art).path ?: "").exists()
                 s.copy(
@@ -259,6 +297,8 @@ class SongFixStore(ctx: Context) {
                 )
             }
         }
+        if (dirty) sp.edit().putString("all", m.toString()).apply()
+        return out
     }
 
     fun put(
@@ -320,6 +360,8 @@ fun SongFixSheet(vm: PlayerVM, song: Song) {
     val scope = rememberCoroutineScope()
     val noMatches = stringResource(R.string.no_matches)
     val noNet = stringResource(R.string.no_internet)
+    val unchanged = releaseId == null && title.trim() == song.title &&
+        artist.trim().ifEmpty { "Unknown artist" } == song.artist && album.trim().ifEmpty { song.album } == song.album
 
     ModalBottomSheet(
         onDismissRequest = { SongFixHost.song = null },
@@ -362,7 +404,7 @@ fun SongFixSheet(vm: PlayerVM, song: Song) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)
                 ) { Text(stringResource(R.string.search_online)) }
                 Button(
-                    enabled = title.isNotBlank() && !saving,
+                    enabled = title.isNotBlank() && !saving && !unchanged,
                     onClick = {
                         saving = true
                         scope.launch {
@@ -425,7 +467,13 @@ fun FixSongsScreen(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
     var auto by remember { mutableStateOf(AutoFix.enabled(ctx)) }
     val store = remember { SongFixStore(ctx) }
-    val fixed = remember(vm.songs) { vm.songs.filter { it.fixKey.isNotEmpty() } }
+    val fixed = remember(vm.songs) {
+        vm.songs.filter { s ->
+            val e = if (s.fixKey.isEmpty()) null else store.entry(s.fixKey)
+            e != null && (e.art.isNotEmpty() || !e.title.equals(e.oTitle, true) || !e.artist.equals(e.oArtist, true) ||
+                (e.oAlbum.isNotEmpty() && !e.album.equals(e.oAlbum, true)))
+        }
+    }
     val card = Color(0xFF2A0C16)
 
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
