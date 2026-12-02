@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -146,6 +149,18 @@ object LrcLib {
     }
 }
 
+/** Per-song timing nudge (ms, kept by song key) for lyrics that are slightly early or late. */
+object LyricsPrefs {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("pulse_lyrics_prefs", Context.MODE_PRIVATE)
+    private fun all(ctx: Context): JSONObject = try { JSONObject(sp(ctx).getString("offsets", "{}") ?: "{}") } catch (t: Throwable) { JSONObject() }
+    fun offset(ctx: Context, key: String): Long = all(ctx).optLong(key, 0L)
+    fun setOffset(ctx: Context, key: String, ms: Long) {
+        val o = all(ctx)
+        if (ms == 0L) o.remove(key) else o.put(key, ms)
+        sp(ctx).edit().putString("offsets", o.toString()).apply()
+    }
+}
+
 /** Lyrics already found are kept on the phone, so that song works offline afterwards. */
 class LyricsStore(ctx: Context) {
     private val dir = File(ctx.filesDir, "lyrics").apply { mkdirs() }
@@ -219,7 +234,17 @@ object AutoLyrics {
     }
 }
 
-class LyricsUi(val result: LyricsResult?, val loading: Boolean, val failed: Boolean, val retry: () -> Unit)
+class LyricsUi(
+    val result: LyricsResult?, val loading: Boolean, val failed: Boolean, val retry: () -> Unit,
+    val key: String = "",
+    /** Added to every line's time: positive = lyrics show later, negative = earlier. */
+    val offsetMs: Long = 0L,
+    val setOffset: (Long) -> Unit = {},
+    val fontScale: Float = 1f,
+    val setFontScale: (Float) -> Unit = {},
+    /** Use a lyrics file the person picked (.lrc timed text, or plain text). Returns false if the file has no text. */
+    val importText: (String) -> Boolean = { false }
+)
 
 /** Finds the lyrics of the song that is playing (saved copy first, then online). */
 @Composable
@@ -263,7 +288,29 @@ fun rememberLyricsUi(vm: PlayerVM): LyricsUi {
         }
         loading = false
     }
-    return LyricsUi(result, loading, failed) { attempt++ }
+    val keyNow = song?.key ?: (title.lowercase() + "|" + artist.lowercase() + "|" + (vm.duration() / 1000))
+    var offset by remember(mediaId) { mutableLongStateOf(LyricsPrefs.offset(ctx, keyNow)) }
+    val prefs = remember { Prefs(ctx) }
+    var scale by remember { mutableFloatStateOf(prefs.lyricsScale) }
+    return LyricsUi(
+        result, loading, failed, { attempt++ },
+        key = keyNow,
+        offsetMs = offset,
+        setOffset = { offset = it; LyricsPrefs.setOffset(ctx, keyNow, it) },
+        fontScale = scale,
+        setFontScale = { scale = it.coerceIn(0.7f, 1.6f); prefs.lyricsScale = scale },
+        importText = { text ->
+            val t = text.trim()
+            if (t.isEmpty()) false else {
+                val timed = LrcLib.parseLrc(t).isNotEmpty()
+                val r = if (timed) LyricsResult(t, "", false) else LyricsResult("", t, false)
+                LyricsStore(ctx).save(keyNow, r)
+                vm.markLyrics(keyNow)
+                result = r; loading = false; failed = false
+                true
+            }
+        }
+    )
 }
 
 @Composable
@@ -290,15 +337,17 @@ fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSi
             r.synced.isNotEmpty() -> {
                 val lines = r.synced
                 val pos = rememberPosition(vm)
-                val current = remember(pos, lines) { lines.indexOfLast { it.timeMs <= pos + 150 } }
+                val off = ui.offsetMs
+                val current = remember(pos, lines, off) { lines.indexOfLast { it.timeMs + off <= pos + 150 } }
+                val fs = fontSize * ui.fontScale
                 val listState = rememberLazyListState()
                 LaunchedEffect(current) { if (current >= 0) listState.animateScrollToItem(maxOf(0, current - lead)) }
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = bottomPad)) {
                     itemsIndexed(lines) { i, l ->
                         Text(
                             l.text.ifEmpty { "\u266A" },
-                            Modifier.fillMaxWidth().clickable { vm.seekTo(l.timeMs) }.padding(vertical = 10.dp),
-                            fontSize = fontSize, lineHeight = fontSize * 1.36f,
+                            Modifier.fillMaxWidth().clickable { vm.seekTo((l.timeMs + off).coerceAtLeast(0L)) }.padding(vertical = 10.dp),
+                            fontSize = fs, lineHeight = fs * 1.36f,
                             fontWeight = if (i == current) FontWeight.Bold else FontWeight.Medium,
                             color = if (i == current) Color.White else Color.White.copy(alpha = 0.4f)
                         )
@@ -306,7 +355,7 @@ fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSi
                 }
             }
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Text(r.plain, fontSize = 20.sp, lineHeight = 30.sp, color = Color.White.copy(alpha = 0.9f))
+                Text(r.plain, fontSize = 20.sp * ui.fontScale, lineHeight = 30.sp * ui.fontScale, color = Color.White.copy(alpha = 0.9f))
                 Spacer(Modifier.height(40.dp))
             }
         }
@@ -319,7 +368,7 @@ fun LyricsPreview(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier) {
     val lines = ui.result?.synced ?: emptyList()
     if (lines.isEmpty()) return
     val pos = rememberPosition(vm)
-    val cur = lines.indexOfLast { it.timeMs <= pos + 150 }
+    val cur = lines.indexOfLast { it.timeMs + ui.offsetMs <= pos + 150 }
     val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 2f), 12f))
     Column(modifier) {
         if (cur >= 0) Text(lines[cur].text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = shadow, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -345,6 +394,44 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
                 Text(title.ifEmpty { stringResource(R.string.lyrics) }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 if (artist.isNotEmpty()) Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
             }
+        }
+        // timing, size, import and share
+        val ctx = LocalContext.current
+        val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                val text = try { ctx.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: "" } catch (t: Throwable) { "" }
+                val ok = ui.importText(text)
+                android.widget.Toast.makeText(ctx, if (ok) "Lyrics imported" else "That file has no lyrics", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        val pos = rememberPosition(vm)
+        val lines = ui.result?.synced ?: emptyList()
+        val curLine = lines.indexOfLast { it.timeMs + ui.offsetMs <= pos + 150 }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { ui.setOffset(ui.offsetMs - 500) }) { Text("\u22120.5 s", color = Color.White) }
+            Text(
+                if (ui.offsetMs == 0L) "timing" else String.format(java.util.Locale.US, "%+.1f s", ui.offsetMs / 1000f),
+                color = if (ui.offsetMs == 0L) Color.White.copy(alpha = 0.5f) else PulsePink, fontSize = 13.sp,
+                modifier = Modifier.clickable { ui.setOffset(0L) }
+            )
+            TextButton(onClick = { ui.setOffset(ui.offsetMs + 500) }) { Text("+0.5 s", color = Color.White) }
+            TextButton(onClick = { ui.setFontScale(ui.fontScale - 0.1f) }) { Text("A\u2212", color = Color.White) }
+            TextButton(onClick = { ui.setFontScale(ui.fontScale + 0.1f) }) { Text("A+", color = Color.White) }
+            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import .lrc", color = Color.White) }
+            TextButton(
+                enabled = curLine >= 0 || ui.result?.plain?.isNotBlank() == true,
+                onClick = {
+                    val line = if (curLine >= 0) lines[curLine].text else ""
+                    val body = if (line.isNotBlank()) line else ui.result?.plain?.lines()?.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, "\u201C$body\u201D\n\u2014 $artist, $title")
+                    }
+                    ctx.startActivity(android.content.Intent.createChooser(send, null))
+                }
+            ) { Text("Share line", color = Color.White) }
         }
         LyricsBody(vm, ui, Modifier.weight(1f).fillMaxWidth())
     }

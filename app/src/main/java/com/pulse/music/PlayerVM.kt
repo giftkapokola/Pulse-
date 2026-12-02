@@ -49,6 +49,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var songs by mutableStateOf<List<Song>>(emptyList()); private set
     var albums by mutableStateOf<List<AlbumInfo>>(emptyList()); private set
     var artists by mutableStateOf<List<ArtistInfo>>(emptyList()); private set
+    val folders: List<FolderInfo> get() = Library.folders(songs)
     var loading by mutableStateOf(false); private set
     /** Keys of songs that have lyrics saved (drives the "Lyric" badge in lists). */
     var lyricKeys by mutableStateOf<Set<String>>(emptySet()); private set
@@ -74,6 +75,53 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         playStats.save(playCounts)
     }
     var playlists by mutableStateOf(store.load()); private set
+
+    // favorites and recently played (by song key)
+    private val favStore = FavStore(app)
+    var favorites by mutableStateOf(favStore.loadFavs()); private set
+    var history by mutableStateOf(favStore.loadHistory()); private set
+
+    fun isFavorite(song: Song) = song.key in favorites
+
+    fun toggleFavorite(song: Song) {
+        favorites = if (song.key in favorites) favorites - song.key else favorites + song.key
+        favStore.saveFavs(favorites)
+    }
+
+    fun toggleFavoriteCurrent() { currentSong()?.let { toggleFavorite(it) } }
+
+    fun currentSong(): Song? = current?.mediaId?.toLongOrNull()?.let { byId[it] }
+
+    private fun addHistory(song: Song) {
+        history = (listOf(song.key) + history.filter { it != song.key }).take(60)
+        favStore.saveHistory(history)
+    }
+
+    /** Listening time per day (key yyyy-MM-dd), for the weekly chart. */
+    var dayMs by mutableStateOf(favStore.loadDays()); private set
+    private fun todayKey(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    /** Last 7 days, oldest first: (short weekday name, ms). */
+    fun lastWeek(): List<Pair<String, Long>> {
+        val cal = java.util.Calendar.getInstance()
+        val keyFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val nameFmt = java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault())
+        val out = ArrayList<Pair<String, Long>>()
+        for (i in 6 downTo 0) {
+            val c = cal.clone() as java.util.Calendar
+            c.add(java.util.Calendar.DAY_OF_YEAR, -i)
+            out.add(nameFmt.format(c.time) to (dayMs[keyFmt.format(c.time)] ?: 0L))
+        }
+        return out
+    }
+
+    // colour taken from the cover of the song that is playing (null = none yet)
+    var coverColor by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
+    var coverHeader by mutableStateOf(prefs.coverHeader); private set
+    fun chooseCoverHeader(on: Boolean) { coverHeader = on; prefs.coverHeader = on }
+
+    val favoriteSongs: List<Song> get() = songs.filter { it.key in favorites }
+    val recentSongs: List<Song> get() = history.mapNotNull { byKey[it] }
 
     // player
     private var controller: MediaController? = null
@@ -134,7 +182,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 delay(1000)
                 if (isPlaying) {
                     playedMs += 1000
-                    if (++ticks % 10 == 0) prefs.playedMs = playedMs
+                    dayMs = dayMs + (todayKey() to ((dayMs[todayKey()] ?: 0L) + 1000L))
+                    if (++ticks % 10 == 0) { prefs.playedMs = playedMs; favStore.saveDays(dayMs) }
                     // count a play once per song, after you listened long enough
                     val id = current?.mediaId
                     if (id != lastId) { lastId = id; listened = 0L; counted = false }
@@ -143,6 +192,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                     if (!counted && song != null && listened >= (song.durationMs / 2).coerceIn(5000L, 30000L)) {
                         counted = true
                         countPlay(song)
+                        addHistory(song)
                     }
                 }
             }
@@ -301,6 +351,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
     fun skipTo(index: Int) { controller?.seekTo(index, 0L) }
     fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
+    fun moveQueueItem(from: Int, to: Int) {
+        val c = controller ?: return
+        if (from == to || from !in 0 until c.mediaItemCount || to !in 0 until c.mediaItemCount) return
+        c.moveMediaItem(from, to)
+    }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
 
     fun cycleRepeat() {
@@ -326,6 +381,15 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSleep(minutes: Int) = command(PlaybackService.CMD_SLEEP, bundleOf("minutes" to minutes))
+    fun setSleepEndOfSong() = setSleep(-1)
+    val speed: Float get() = extras.getFloat("speed", 1f)
+    fun setSpeed(v: Float) = command(PlaybackService.CMD_SPEED, bundleOf("speed" to v))
+    fun cycleSpeed() {
+        val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+        val i = steps.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }
+        setSpeed(steps[(i + 1) % steps.size])
+    }
+    fun sleepActive(now: Long = System.currentTimeMillis()) = extras.getLong("sleep_end", 0L) > now || extras.getBoolean("sleep_song", false)
     fun setEqOn(on: Boolean) = command(PlaybackService.CMD_EQ_ON, bundleOf("on" to on))
     fun setEqBand(band: Int, level: Int) = command(PlaybackService.CMD_EQ_BAND, bundleOf("band" to band, "level" to level))
     fun setEqPreset(preset: Int) = command(PlaybackService.CMD_EQ_PRESET, bundleOf("preset" to preset))
@@ -396,6 +460,62 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         savePlaylists(playlists.map { p ->
             if (p.name == name) build(p.name, p.entries().filter { (id, k) -> id != song.id && k != song.key }) else p
         })
+    }
+
+    fun renamePlaylist(old: String, new: String): Boolean {
+        val n = new.trim()
+        if (n.isEmpty()) return false
+        if (!old.equals(n, ignoreCase = true) && playlists.any { it.name.equals(n, ignoreCase = true) }) return false
+        savePlaylists(playlists.map { if (it.name == old) it.copy(name = n) else it })
+        return true
+    }
+
+    /** Moves the song at [from] to position [to] inside a playlist (positions in the resolved song list). */
+    fun movePlaylistSong(name: String, from: Int, to: Int) {
+        savePlaylists(playlists.map { p ->
+            if (p.name != name) p else {
+                val e = p.entries().toMutableList()
+                // entries whose song is missing from the library are not shown, so map shown positions to entry positions
+                val shown = e.indices.filter { resolve(e[it].first, e[it].second) != null }
+                if (from !in shown.indices || to !in shown.indices) p else {
+                    val item = e.removeAt(shown[from])
+                    e.add(shown[to], item)
+                    build(p.name, e)
+                }
+            }
+        })
+    }
+
+    /** Saves what is in the queue right now as a new playlist. Returns false if the name is taken or the queue is empty. */
+    fun saveQueueAsPlaylist(name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || playlists.any { it.name.equals(n, ignoreCase = true) }) return false
+        val list = queue.mapNotNull { m -> m.mediaId.toLongOrNull()?.let { byId[it] } }
+        if (list.isEmpty()) return false
+        savePlaylists(playlists + build(n, list.map { it.id to it.key }))
+        toast("Saved as $n")
+        return true
+    }
+
+    // ---- backup and restore ---------------------------------------------------------------------
+
+    fun exportBackup(): String {
+        // make sure everything in memory is on disk first
+        playStats.save(playCounts)
+        return Backup.export(getApplication())
+    }
+
+    fun importBackup(text: String): Boolean {
+        val ok = Backup.import(getApplication(), text)
+        if (ok) {
+            playlists = store.load()
+            playCounts = playStats.load()
+            dayMs = favStore.loadDays()
+            favorites = favStore.loadFavs()
+            history = favStore.loadHistory()
+            refresh() // re-applies the song fixes
+        }
+        return ok
     }
 
     fun playlistSongs(name: String): List<Song> {

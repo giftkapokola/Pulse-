@@ -577,6 +577,12 @@ fun LanguagePage(vm: PlayerVM, onBack: () -> Unit) {
 fun SleepTimerPage(vm: PlayerVM, active: Boolean, onBack: () -> Unit) {
     PageFrame(vm, stringResource(R.string.sleep_timer), onBack) {
         PageCard {
+            Text(
+                "End of current song",
+                Modifier.fillMaxWidth().clickable { vm.setSleepEndOfSong(); onBack() }.padding(vertical = 16.dp),
+                color = Color.White, fontSize = 17.sp
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             listOf(15, 30, 45, 60, 90).forEachIndexed { i, m ->
                 if (i > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Text(

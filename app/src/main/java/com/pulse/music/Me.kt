@@ -48,6 +48,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,7 +79,7 @@ private fun playingTime(ms: Long): String {
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
-    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs
+    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs, 9 = backup, 10 = stats
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = 0 }
     when (page) {
@@ -84,10 +87,12 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         2 -> EqualizerPage(vm) { page = 0 }
         3 -> AboutPage(vm) { page = 0 }
         4 -> LanguagePage(vm) { page = 0 }
-        5 -> SleepTimerPage(vm, vm.extras.getLong("sleep_end", 0L) > System.currentTimeMillis()) { page = 0 }
+        5 -> SleepTimerPage(vm, vm.sleepActive()) { page = 0 }
         6 -> StylePage(vm) { page = 0 }
         7 -> ScanPage(vm) { page = 0 }
         8 -> MinDurationPage(vm) { page = 0 }
+        9 -> BackupPage(vm) { page = 0 }
+        10 -> StatsPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -150,6 +155,8 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             MenuRow(stringResource(R.string.language), Icons.Filled.Info) { openPage(4) }
             MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { openPage(5) }
             MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
+            MenuRow("Listening stats", Icons.Filled.Star) { openPage(10) }
+            MenuRow("Backup and restore", Icons.Filled.Build) { openPage(9) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
@@ -199,6 +206,16 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
             Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Colors from the cover", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text("Tint the header with the color of the song that is playing.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                }
+                Switch(
+                    checked = vm.coverHeader, onCheckedChange = { vm.chooseCoverHeader(it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+                )
+            }
             HeaderStyles.withIndex().toList().chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { (i, st) ->
@@ -285,6 +302,112 @@ private fun MinDurationPage(vm: PlayerVM, onBack: () -> Unit) {
                 stringResource(R.string.songs_on_phone, vm.songs.size),
                 Modifier.padding(horizontal = 22.dp, vertical = 16.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.5f)
             )
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun BackupPage(vm: PlayerVM, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var message by remember { mutableStateOf("") }
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            message = try {
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.exportBackup().toByteArray()) }
+                "Backup saved."
+            } catch (t: Throwable) { "Could not save the backup." }
+        }
+    }
+    val import = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            message = try {
+                val text = ctx.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: ""
+                if (vm.importBackup(text)) "Backup restored." else "That file is not a Pulse backup."
+            } catch (t: Throwable) { "Could not read the file." }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Backup and restore", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Text(
+            "Saves your playlists, song fixes, play counts, favorites and history in one file. Restoring replaces what is on this phone now. Custom cover pictures are not included.",
+            Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontSize = 15.sp, lineHeight = 21.sp, color = Color.White.copy(alpha = 0.6f)
+        )
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { export.launch("pulse-backup.json") }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) {
+                Text("Save backup file", color = Color.White)
+            }
+            Button(onClick = { import.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Restore from file")
+            }
+            if (message.isNotEmpty()) Text(message, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+        }
+    }
+}
+
+@Composable
+private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
+    val week = vm.lastWeek()
+    val weekTotal = week.sumOf { it.second }
+    val maxDay = (week.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
+    val topSongs = vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 }.sortedByDescending { vm.playCounts[it.key] ?: 0 }.take(5)
+    val topArtists = vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 }
+        .groupBy { it.artist }.map { (a, l) -> a to l.sumOf { vm.playCounts[it.key] ?: 0 } }
+        .sortedByDescending { it.second }.take(5)
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Listening stats", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(18.dp)) {
+                Text("Last 7 days", fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f))
+                Text(playingTime(weekTotal), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth().height(130.dp), verticalAlignment = Alignment.Bottom) {
+                    week.forEach { (day, ms) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                            Box(Modifier.width(18.dp).height(maxOf(3f, 100f * ms / maxDay).dp).clip(RoundedCornerShape(4.dp)).background(PulsePink))
+                            Spacer(Modifier.height(4.dp))
+                            Text(day, fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Top songs", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(6.dp))
+            if (topSongs.isEmpty()) Text("Play some music and it will show up here.", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
+            topSongs.forEachIndexed { i, s ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", Modifier.width(26.dp), color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
+                    Art(s.artUri, Modifier.size(44.dp), 8.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, maxLines = 1, color = Color.White, fontSize = 15.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(s.artist, maxLines = 1, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    Text("${vm.playCounts[s.key] ?: 0}\u00D7", color = PulsePink, fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Top artists", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(6.dp))
+            topArtists.forEachIndexed { i, (name, n) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", Modifier.width(26.dp), color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
+                    Text(name, Modifier.weight(1f), maxLines = 1, color = Color.White, fontSize = 15.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("$n plays", color = PulsePink, fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
             Spacer(Modifier.navigationBarsPadding())
         }
     }

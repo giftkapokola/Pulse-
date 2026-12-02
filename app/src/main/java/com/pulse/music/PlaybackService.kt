@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Intent
 import android.content.SharedPreferences
@@ -23,8 +24,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.SettableFuture
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
@@ -38,7 +42,7 @@ import java.util.concurrent.Executors
  * It also keeps the queue and position (restored on the next start), the sleep timer and the equalizer, so they keep working
  * when the screen is off or the app is closed.
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val CMD_SLEEP = "pulse.sleep"
@@ -46,14 +50,16 @@ class PlaybackService : MediaSessionService() {
         const val CMD_EQ_BAND = "pulse.eq.band"
         const val CMD_EQ_PRESET = "pulse.eq.preset"
         const val CMD_FX = "pulse.fx"
+        const val CMD_SPEED = "pulse.speed"
     }
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
     private lateinit var prefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
 
     private var sleepEnd = 0L
+    private var sleepAfterSong = false
     private var eq: Equalizer? = null
     private var eqOn = false
     private var errorStreak = 0
@@ -116,10 +122,12 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setSkipSilenceEnabled(fx("skip") == 1)
+        player.setPlaybackSpeed(prefs.getFloat("speed", 1f))
         if (fx("xfade") > 0) handler.post(fadeRun)
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateWidget()
                 handler.removeCallbacks(saveRun)
                 saveState()
                 if (isPlaying) {
@@ -128,7 +136,17 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // "end of current song" sleep timer: the player paused itself at the end of the song
+                if (sleepAfterSong && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    sleepAfterSong = false
+                    player.setPauseAtEndOfMediaItems(false)
+                    publish()
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                updateWidget()
                 saveState()
             }
 
@@ -166,11 +184,23 @@ class PlaybackService : MediaSessionService() {
         restoreQueue()
         setupEq(player.audioSessionId)
 
-        mediaSession = MediaSession.Builder(this, player).setCallback(SessionCallback()).build()
+        // tapping the notification (or the lock-screen player) opens the app
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        mediaSession = MediaLibrarySession.Builder(this, player, SessionCallback()).setSessionActivity(openApp).build()
         publish()
+        updateWidget()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+    private fun updateWidget() {
+        val md = player.mediaMetadata
+        PulseWidget.save(this, md.title?.toString() ?: "", md.artist?.toString() ?: "", player.isPlaying)
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiped away while paused: stop. While playing: keep playing.
@@ -195,7 +225,79 @@ class PlaybackService : MediaSessionService() {
 
     // ---- session callback -------------------------------------------------------------------------
 
-    private inner class SessionCallback : MediaSession.Callback {
+    private inner class SessionCallback : MediaLibrarySession.Callback {
+
+        // ---- browse tree for Android Auto: Songs, Albums, Artists ----------------------------------
+
+        private fun folder(id: String, title: String) = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).build()
+            ).build()
+
+        private var songCache: List<Song> = emptyList()
+
+        private fun loadSongs(): List<Song> {
+            val raw = Library.load(this@PlaybackService)
+            songCache = SongFixStore(this@PlaybackService).applyAll(raw)
+            return songCache
+        }
+
+        private fun children(parent: String): List<MediaItem> {
+            if (parent == "root") return listOf(folder("songs", "Songs"), folder("albums", "Albums"), folder("artists", "Artists"))
+            val all = if (parent == "songs") loadSongs() else if (songCache.isEmpty()) loadSongs() else songCache
+            return when {
+                parent == "songs" -> all.map { it.toMediaItem() }
+                parent == "albums" -> Library.albums(all).map { folder("album:" + it.id, it.name) }
+                parent == "artists" -> Library.artists(all).map { folder("artist:" + it.name, it.name) }
+                parent.startsWith("album:") -> {
+                    val id = parent.removePrefix("album:").toLongOrNull()
+                    all.filter { it.albumId == id }.sortedBy { it.track }.map { it.toMediaItem() }
+                }
+                parent.startsWith("artist:") -> {
+                    val name = parent.removePrefix("artist:")
+                    all.filter { it.artist == name }.sortedBy { it.title.lowercase() }.map { it.toMediaItem() }
+                }
+                else -> emptyList()
+            }
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: MediaLibraryService.LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Pulse Music"), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+            page: Int, pageSize: Int, params: MediaLibraryService.LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val f = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            val work = Runnable {
+                try {
+                    val from = (page.toLong() * pageSize.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val list = children(parentId).drop(from).take(pageSize.coerceAtLeast(1))
+                    f.set(LibraryResult.ofItemList(ImmutableList.copyOf(list), params))
+                } catch (t: Throwable) {
+                    f.set(LibraryResult.ofError(LibraryResult.RESULT_ERROR_UNKNOWN))
+                }
+            }
+            try { ioThread.execute(work) } catch (t: Throwable) { work.run() }
+            return f
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (mediaId == "root") return Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Pulse Music"), null))
+            val id = mediaId.toLongOrNull()
+            val s = songCache.firstOrNull { it.id == id }
+            return Futures.immediateFuture(
+                if (s != null) LibraryResult.ofItem(s.toMediaItem(), null)
+                else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            )
+        }
+
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
@@ -203,6 +305,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand(CMD_EQ_BAND, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_PRESET, Bundle.EMPTY))
                 .add(SessionCommand(CMD_FX, Bundle.EMPTY))
+                .add(SessionCommand(CMD_SPEED, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(cmds)
@@ -237,6 +340,8 @@ class PlaybackService : MediaSessionService() {
                 CMD_SLEEP -> {
                     val minutes = args.getInt("minutes", 0)
                     handler.removeCallbacks(sleepRun)
+                    sleepAfterSong = minutes < 0 // -1 = stop when the current song ends
+                    player.setPauseAtEndOfMediaItems(sleepAfterSong)
                     if (minutes > 0) {
                         sleepEnd = System.currentTimeMillis() + minutes * 60_000L
                         handler.postDelayed(sleepRun, minutes * 60_000L)
@@ -260,6 +365,12 @@ class PlaybackService : MediaSessionService() {
                         saveEqLevels()
                         publish()
                     }
+                }
+                CMD_SPEED -> {
+                    val sp = args.getFloat("speed", 1f).coerceIn(0.5f, 2f)
+                    player.setPlaybackSpeed(sp)
+                    prefs.edit().putFloat("speed", sp).apply()
+                    publish()
                 }
                 CMD_FX -> setFx(args.getString("key") ?: "", args.getInt("value", 0))
                 CMD_EQ_PRESET -> {
@@ -386,6 +497,8 @@ class PlaybackService : MediaSessionService() {
     private fun publish() {
         val b = Bundle()
         b.putLong("sleep_end", sleepEnd)
+        b.putBoolean("sleep_song", sleepAfterSong)
+        b.putFloat("speed", player.playbackParameters.speed)
         b.putBoolean("eq_on", eqOn)
         for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip")) b.putInt("fx_$k", fx(k))
         b.putInt("fx_noisy", fx("noisy", 1))

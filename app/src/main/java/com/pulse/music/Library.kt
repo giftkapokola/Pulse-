@@ -19,7 +19,9 @@ data class Song(
     /** Set when you corrected this song: the original key, so playlists keep working. */
     val fixKey: String = "",
     /** A cover picture you picked (file:// address inside the app). Empty = the phone's own art. */
-    val artOverride: String = ""
+    val artOverride: String = "",
+    /** The folder the file lives in, e.g. "Music/Rock/" (empty if the phone does not say). */
+    val folder: String = ""
 ) {
     /** Stays the same if MediaStore hands out new ids (rescan, restore on a new phone). */
     val key: String get() = fixKey.ifEmpty { "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}" }
@@ -44,6 +46,9 @@ data class Song(
 
 data class AlbumInfo(val id: Long, val name: String, val artist: String, val songs: List<Song>)
 data class ArtistInfo(val name: String, val songs: List<Song>)
+data class FolderInfo(val path: String, val songs: List<Song>) {
+    val name: String get() = path.trimEnd('/').substringAfterLast('/').ifEmpty { "Storage" }
+}
 data class Playlist(val name: String, val ids: List<Long>, val keys: List<String> = emptyList())
 
 /** Songs shorter than this are hidden from every list (kept on the phone, never touches your files). */
@@ -67,7 +72,8 @@ object Library {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.TRACK,
-            MediaStore.Audio.Media.DATE_ADDED
+            MediaStore.Audio.Media.DATE_ADDED,
+            if (android.os.Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA
         )
         val sel = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${MinDuration.get(ctx) * 1000L}"
         try {
@@ -83,6 +89,9 @@ object Library {
                 val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                 val iAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val iPath = c.getColumnIndexOrThrow(
+                    if (android.os.Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA
+                )
                 while (c.moveToNext()) {
                     val artist = clean(c.getString(iArtist), "Unknown artist")
                     val album = clean(c.getString(iAlbum), "Unknown album")
@@ -95,7 +104,8 @@ object Library {
                             albumId = c.getLong(iAlbumId),
                             durationMs = c.getLong(iDur),
                             track = c.getInt(iTrack) % 1000,
-                            dateAdded = c.getLong(iAdded)
+                            dateAdded = c.getLong(iAdded),
+                            folder = folderOf(c.getString(iPath))
                         )
                     )
                 }
@@ -105,6 +115,18 @@ object Library {
         }
         return out
     }
+
+    /** RELATIVE_PATH is already a folder ("Music/Rock/"); older phones give the full file path. */
+    private fun folderOf(raw: String?): String {
+        val p = raw ?: return ""
+        return if (android.os.Build.VERSION.SDK_INT >= 29) p
+        else p.substringBeforeLast('/', "").removePrefix("/storage/emulated/0/").let { if (it.isEmpty()) "" else "$it/" }
+    }
+
+    fun folders(songs: List<Song>): List<FolderInfo> =
+        songs.groupBy { it.folder }
+            .map { (path, list) -> FolderInfo(path, list.sortedBy { it.title.lowercase() }) }
+            .sortedBy { it.path.lowercase() }
 
     private fun clean(s: String?, fallback: String): String {
         val t = s?.trim() ?: ""

@@ -42,6 +42,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.focus.FocusRequester
@@ -217,6 +223,37 @@ private fun loadBigArt(ctx: Context, uri: Uri): Bitmap? {
     return null
 }
 
+/** A colour from the cover: the most saturated, bright pixels win; then darkened so white text stays readable. */
+private fun dominantColor(ctx: Context, song: Song): Color? {
+    try {
+        val bmp: Bitmap? = if (song.artOverride.isNotEmpty())
+            BitmapFactory.decodeFile(Uri.parse(song.artOverride).path ?: "", BitmapFactory.Options().apply { inSampleSize = 4 })
+        else loadBigArt(ctx, song.uri)
+        if (bmp == null) return null
+        val small = Bitmap.createScaledBitmap(bmp, 24, 24, true)
+        var r = 0.0; var g = 0.0; var b = 0.0; var total = 0.0
+        var ar = 0.0; var ag = 0.0; var ab = 0.0
+        val hsv = FloatArray(3)
+        for (x in 0 until 24) for (y in 0 until 24) {
+            val p = small.getPixel(x, y)
+            val pr = android.graphics.Color.red(p); val pg = android.graphics.Color.green(p); val pb = android.graphics.Color.blue(p)
+            ar += pr; ag += pg; ab += pb
+            android.graphics.Color.RGBToHSV(pr, pg, pb, hsv)
+            val w = (hsv[1] * hsv[2]).toDouble() + 0.001
+            r += pr * w; g += pg * w; b += pb * w; total += w
+        }
+        if (total <= 0.0) return null
+        val col = android.graphics.Color.rgb((r / total).toInt(), (g / total).toInt(), (b / total).toInt())
+        android.graphics.Color.colorToHSV(col, hsv)
+        if (hsv[1] < 0.08f) { // a grey cover: use the plain average
+            val n = 24 * 24
+            android.graphics.Color.colorToHSV(android.graphics.Color.rgb((ar / n).toInt(), (ag / n).toInt(), (ab / n).toInt()), hsv)
+        }
+        hsv[2] = minOf(hsv[2], 0.55f)
+        return Color(android.graphics.Color.HSVToColor(hsv))
+    } catch (t: Throwable) { return null }
+}
+
 @Composable
 private fun rememberBigArt(vm: PlayerVM): Any? {
     val ctx = LocalContext.current.applicationContext
@@ -282,7 +319,7 @@ private class Detail(val kind: Int, val key: String) // 0 album (key = album id)
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 5 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 6 })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -304,7 +341,16 @@ fun Shell(vm: PlayerVM) {
     BackHandler(enabled = !showPlayer && showMe) { showMe = false }
     BackHandler(enabled = !showPlayer && !showMe && searching) { query = ""; searching = false }
     BackHandler(enabled = !showPlayer && !showMe && detail != null) { detailKind = -1 }
-    val (washBrush, fadeBrush) = headerBrushes(vm.style)
+    val (styleWash, styleFade) = headerBrushes(vm.style)
+    val coverCtx = LocalContext.current.applicationContext
+    val coverId = vm.current?.mediaId
+    LaunchedEffect(coverId, vm.songs) {
+        val song = vm.currentSong()
+        vm.coverColor = if (song == null) null else withContext(Dispatchers.IO) { dominantColor(coverCtx, song) }
+    }
+    val cc = vm.coverColor
+    val washBrush: Brush = if (cc != null && vm.coverHeader) Brush.verticalGradient(listOf(cc, cc.copy(alpha = 0.35f))) else styleWash
+    val fadeBrush: Brush = if (cc != null && vm.coverHeader) SolidColor(Color.Transparent) else styleFade
 
     val songsState = rememberLazyListState()
     var controlsShown by remember { mutableStateOf(true) }
@@ -353,10 +399,14 @@ fun Shell(vm: PlayerVM) {
                 if (showMe) {
                     MeScreen(vm, onBack = { showMe = false })
                 } else if (searching) {
-                    SearchScreen(vm, query, { query = it }, visibleSongs, onClose = { query = ""; searching = false }, onAdd = { pickSong = it })
+                    SearchScreen(
+                        vm, query, { query = it }, visibleSongs, onClose = { query = ""; searching = false }, onAdd = { pickSong = it },
+                        onOpenAlbum = { query = ""; searching = false; detailKind = 0; detailKey = it.toString() },
+                        onOpenArtist = { query = ""; searching = false; detailKind = 1; detailKey = it }
+                    )
                 } else if (d != null) {
                     Column(Modifier.statusBarsPadding().fillMaxSize()) {
-                        DetailScreen(vm, d, onBack = { detailKind = -1 }, onAdd = { pickSong = it })
+                        DetailScreen(vm, d, onBack = { detailKind = -1 }, onAdd = { pickSong = it }, onRenamed = { detailKey = it })
                     }
                 } else {
                     // gradient header: title, search, tabs, play / shuffle / count / sort
@@ -375,7 +425,7 @@ fun Shell(vm: PlayerVM) {
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) }.forEachIndexed { i, name ->
+                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + "Folders").forEachIndexed { i, name ->
                                 // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
                                 val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
                                 Column(
@@ -438,7 +488,8 @@ fun Shell(vm: PlayerVM) {
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
                                 3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
-                                else -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
+                                4 -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
+                                else -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
                             }
                         }
                     }
@@ -468,6 +519,7 @@ fun Shell(vm: PlayerVM) {
         )
     }
     SongFixHost.song?.let { SongFixSheet(vm, it) }
+    DetailsHost.song?.let { SongDetailsDialog(vm, it) { DetailsHost.song = null } }
     if (showQueue) QueueDialog(vm) { showQueue = false }
     val song = pickSong
     if (song != null) AddToPlaylistDialog(vm, song) { pickSong = null }
@@ -476,19 +528,65 @@ fun Shell(vm: PlayerVM) {
 // ---- lists ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List<Pair<String, () -> Unit>> = emptyList()): List<Pair<String, () -> Unit>> =
-    listOf<Pair<String, () -> Unit>>(
+private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List<Pair<String, () -> Unit>> = emptyList()): List<Pair<String, () -> Unit>> {
+    val ctx = LocalContext.current
+    return listOf<Pair<String, () -> Unit>>(
         stringResource(R.string.menu_play_next) to { vm.playNext(song) },
         stringResource(R.string.menu_add_queue) to { vm.addToQueue(song) },
         stringResource(R.string.menu_add_playlist) to { onAdd(song) },
-        stringResource(R.string.edit_song) to { SongFixHost.song = song }
+        stringResource(R.string.edit_song) to { SongFixHost.song = song },
+        (if (vm.isFavorite(song)) "Remove from favorites" else "Add to favorites") to { vm.toggleFavorite(song) },
+        "Song details" to { DetailsHost.song = song },
+        "Share" to { shareSong(ctx, song) }
     ) + extra
+}
+
+object DetailsHost { var song by mutableStateOf<Song?>(null) }
+
+/** Sends the audio file itself through the Android share sheet. */
+private fun shareSong(ctx: Context, song: Song) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "audio/*"
+        putExtra(Intent.EXTRA_STREAM, song.uri)
+        putExtra(Intent.EXTRA_SUBJECT, song.title + " - " + song.artist)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try { ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (t: Throwable) { }
+}
+
+@Composable
+private fun SongDetailsDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
+    val date = if (song.dateAdded > 0) java.text.DateFormat.getDateInstance().format(java.util.Date(song.dateAdded * 1000)) else "-"
+    val rows = listOf(
+        "Title" to song.title, "Artist" to song.artist, "Album" to song.album,
+        "Length" to fmt(song.durationMs), "Folder" to song.folder.ifEmpty { "-" },
+        "Added" to date, "Plays" to (vm.playCounts[song.key] ?: 0).toString()
+    )
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Song details") },
+        text = {
+            Column {
+                rows.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(k, Modifier.width(72.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(v, Modifier.weight(1f), fontSize = 14.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.close)) } }
+    )
+}
 
 private fun menuIcon(index: Int) = when (index) {
     0 -> Icons.Filled.SkipNext
     1 -> Icons.Filled.QueueMusic
     2 -> Icons.Filled.Add
     3 -> Icons.Filled.Edit
+    4 -> Icons.Filled.Favorite
+    5 -> Icons.Filled.Info
+    6 -> Icons.Filled.Share
     else -> Icons.Filled.Delete
 }
 
@@ -603,7 +701,8 @@ private fun SortSheet(by: Int, asc: Boolean, onBy: (Int) -> Unit, onAsc: (Boolea
 @Composable
 private fun SearchScreen(
     vm: PlayerVM, query: String, onQuery: (String) -> Unit, results: List<Song>,
-    onClose: () -> Unit, onAdd: (Song) -> Unit
+    onClose: () -> Unit, onAdd: (Song) -> Unit,
+    onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit
 ) {
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
@@ -629,8 +728,58 @@ private fun SearchScreen(
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.search), color = PulsePink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { fm.clearFocus() })
         }
-        if (query.isNotBlank()) SongsTab(vm, results, listState, onAdd)
+        if (query.isNotBlank()) {
+            val q = query.trim().lowercase()
+            val artistHits = remember(vm.artists, q) { vm.artists.filter { it.name.lowercase().contains(q) }.take(5) }
+            val albumHits = remember(vm.albums, q) { vm.albums.filter { it.name.lowercase().contains(q) || it.artist.lowercase().contains(q) }.take(5) }
+            val currentId = vm.current?.mediaId
+            if (results.isEmpty() && artistHits.isEmpty() && albumHits.isEmpty()) {
+                Text(stringResource(R.string.no_match), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    if (artistHits.isNotEmpty()) {
+                        item { SearchHeader("Artists") }
+                        items(artistHits, key = { "ar-" + it.name }) { a ->
+                            Row(Modifier.fillMaxWidth().clickable { onOpenArtist(a.name) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF2A2A2A)), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Person, null, tint = Color.White.copy(alpha = 0.8f))
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
+                                    Text(stringResource(R.string.n_songs, a.songs.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (albumHits.isNotEmpty()) {
+                        item { SearchHeader("Albums") }
+                        items(albumHits, key = { "al-" + it.id }) { a ->
+                            Row(Modifier.fillMaxWidth().clickable { onOpenAlbum(a.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Art(a.songs.first().artUri, Modifier.size(52.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
+                                    Text(a.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (results.isNotEmpty()) {
+                        item { SearchHeader("Songs") }
+                        itemsIndexed(results, key = { _, s -> "so-" + s.id }) { i, s ->
+                            SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(results, i) }
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun SearchHeader(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
 }
 
 // ---- For you tab ---------------------------------------------------------------------------------------
@@ -675,20 +824,24 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
     val newest = remember(vm.songs) { vm.songs.sortedByDescending { it.dateAdded } }
     val recent = remember(newest) { newest.take(12) }
     // recommended for you: songs by artists you play, plus a few surprises. Changes once a day.
-    val recommended = remember(vm.songs, vm.playCounts) {
+    val recommended = remember(vm.songs, vm.playCounts, vm.favorites) {
         val rnd = java.util.Random(System.currentTimeMillis() / 86_400_000L)
         val mostKeys = mostPlayed.map { it.key }.toSet()
         val pool = vm.songs.filter { it.key !in mostKeys }
-        val artists = vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 && !it.artist.startsWith("unknown", true) }.map { it.artist }.toSet()
+        val artists = vm.songs.filter { ((vm.playCounts[it.key] ?: 0) > 0 || it.key in vm.favorites) && !it.artist.startsWith("unknown", true) }.map { it.artist }.toSet()
         val liked = pool.filter { it.artist in artists }.shuffled(rnd).take(8)
         val likedKeys = liked.map { it.key }.toSet()
         val fill = pool.filter { it.key !in likedKeys }.shuffled(rnd).take(12 - liked.size)
         (liked + fill).shuffled(rnd)
     }
+    val favs = remember(vm.songs, vm.favorites) { vm.favoriteSongs.take(30) }
+    val recentlyPlayed = remember(vm.songs, vm.history) { vm.recentSongs.take(20) }
     // last added: the next newest songs as a list
     val lastAdded = remember(newest) { newest.take(30) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+        if (favs.isNotEmpty()) item { Shelf("Favorites", favs) { vm.play(favs, it) } }
+        if (recentlyPlayed.isNotEmpty()) item { Shelf("Recently played", recentlyPlayed) { vm.play(recentlyPlayed, it) } }
         if (mostPlayed.isNotEmpty()) item { Shelf("Most played", mostPlayed) { vm.play(mostPlayed, it) } }
         if (recent.isNotEmpty()) item { Shelf("Recently added", recent) { vm.play(recent, it) } }
         if (recommended.isNotEmpty()) item { Shelf(stringResource(R.string.recommended), recommended) { vm.play(recommended, it) } }
@@ -762,6 +915,25 @@ fun ArtistsTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
 }
 
 @Composable
+fun FoldersTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
+    val all = remember(vm.songs) { vm.folders }
+    val list = if (q.isEmpty()) all else all.filter { it.path.lowercase().contains(q) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(list, key = { it.path }) { f ->
+            Row(Modifier.fillMaxWidth().clickable { onOpen(f.path) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.LibraryMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Text(f.path.ifEmpty { "/" } + " \u00B7 " + stringResource(R.string.n_songs, f.songs.size), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -823,6 +995,28 @@ fun NewPlaylistDialog(vm: PlayerVM, onDone: () -> Unit, onCreated: (String) -> U
 }
 
 @Composable
+fun RenamePlaylistDialog(vm: PlayerVM, old: String, onDone: () -> Unit, onRenamed: (String) -> Unit) {
+    var name by remember { mutableStateOf(old) }
+    var error by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Rename playlist") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it; error = false }, singleLine = true)
+                if (error) Text(stringResource(R.string.name_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (vm.renamePlaylist(old, name)) { onRenamed(name.trim()); onDone() } else error = true
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+@Composable
 fun AddToPlaylistDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
     var creating by remember { mutableStateOf(false) }
     if (creating) {
@@ -849,7 +1043,9 @@ fun AddToPlaylistDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
 }
 
 @Composable
-private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (Song) -> Unit) {
+private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (Song) -> Unit, onRenamed: (String) -> Unit) {
+    var reordering by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     val title: String
     val list: List<Song>
     when (d.kind) {
@@ -861,15 +1057,44 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
             val a = vm.artists.firstOrNull { it.name == d.key }
             title = d.key; list = a?.songs ?: emptyList()
         }
+        3 -> {
+            val f = vm.folders.firstOrNull { it.path == d.key }
+            title = f?.name ?: "Folder"; list = f?.songs ?: emptyList()
+        }
         else -> { title = d.key; list = vm.playlistSongs(d.key) }
     }
     val currentId = vm.current?.mediaId
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (d.kind == 2) {
+            IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, "Rename playlist") }
+            IconButton(onClick = { reordering = !reordering }, enabled = list.size > 1) {
+                Icon(if (reordering) Icons.Filled.Check else Icons.Filled.SwapVert, if (reordering) "Done" else "Reorder", tint = if (reordering) PulsePink else Color.White)
+            }
+        }
     }
+    if (renaming) RenamePlaylistDialog(vm, d.key, onDone = { renaming = false }, onRenamed = onRenamed)
     if (list.isEmpty()) {
         Text(if (d.kind == 2) "This playlist is empty. Add songs from the \u22EE menu on any song." else "No songs.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    if (reordering && d.kind == 2) {
+        Text("Use the arrows to move songs, then tap the check mark.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+        LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Art(s.artUri, Modifier.size(48.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
+                        Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { vm.movePlaylistSong(d.key, i, i - 1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
+                    IconButton(onClick = { vm.movePlaylistSong(d.key, i, i + 1) }, enabled = i < list.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
+                }
+            }
+        }
         return
     }
     PlayButtons(onPlay = { vm.play(list, 0) }, onShuffle = { vm.shuffleAll(list) })
@@ -964,6 +1189,9 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
             )))
             // darkens the cover a little while the full lyrics page is showing
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+            vm.coverColor?.let { cc ->
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cc.copy(alpha = 0.55f), Color.Transparent, cc.copy(alpha = 0.50f)))))
+            }
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1002,7 +1230,17 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     color = Color.White.copy(alpha = .72f), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showSleep = true }) { Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (sleepLeft > 0) PulsePink else Color.White.copy(alpha = .85f)) }
+                    val fav = vm.currentSong()?.let { vm.isFavorite(it) } == true
+                    IconButton(onClick = { vm.toggleFavoriteCurrent() }) {
+                        Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (fav) PulsePink else Color.White.copy(alpha = .85f))
+                    }
+                    TextButton(onClick = { vm.cycleSpeed() }) {
+                        Text(
+                            (if (vm.speed % 1f == 0f) vm.speed.toInt().toString() else vm.speed.toString().trimEnd('0')) + "x",
+                            color = if (kotlin.math.abs(vm.speed - 1f) < 0.01f) Color.White.copy(alpha = .85f) else PulsePink, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    IconButton(onClick = { showSleep = true }) { Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (vm.sleepActive(now)) PulsePink else Color.White.copy(alpha = .85f)) }
                     IconButton(onClick = { showLyrics = true }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = Color.White.copy(alpha = .85f)) }
                     IconButton(onClick = { showEq = true }) { Icon(Icons.Filled.Equalizer, "Sound effects", tint = Color.White.copy(alpha = .85f)) }
                     IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
@@ -1038,7 +1276,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     if (showQueue) QueueDialog(vm) { showQueue = false }
     if (showSleep) {
         BackHandler { showSleep = false }
-        Surface(Modifier.fillMaxSize(), color = Color.Black) { SleepTimerPage(vm, sleepLeft > 0) { showSleep = false } }
+        Surface(Modifier.fillMaxSize(), color = Color.Black) { SleepTimerPage(vm, vm.sleepActive(now)) { showSleep = false } }
     }
     if (showLyrics) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) { LyricsPage(vm) { showLyrics = false } }
@@ -1051,6 +1289,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
 
 @Composable
 fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
+    var saving by remember { mutableStateOf(false) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = vm.queueIndex.coerceAtLeast(0))
     AlertDialog(
         onDismissRequest = onDone,
@@ -1066,11 +1305,30 @@ fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
                             )
                             Text(m.artistText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { vm.removeFromQueue(i) }) { Icon(Icons.Filled.Close, "Remove from queue") }
+                        IconButton(onClick = { vm.moveQueueItem(i, i - 1) }, enabled = i > 0, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
+                        IconButton(onClick = { vm.moveQueueItem(i, i + 1) }, enabled = i < vm.queue.size - 1, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
+                        IconButton(onClick = { vm.removeFromQueue(i) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.Close, "Remove from queue") }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.close)) } }
+        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.close)) } },
+        dismissButton = { if (vm.queue.isNotEmpty()) TextButton(onClick = { saving = true }) { Text("Save as playlist") } }
     )
+    if (saving) {
+        var name by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { saving = false },
+            title = { Text("Save queue as playlist") },
+            text = {
+                Column {
+                    OutlinedTextField(value = name, onValueChange = { name = it; error = false }, singleLine = true, placeholder = { Text(stringResource(R.string.name)) })
+                    if (error) Text(stringResource(R.string.name_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { if (vm.saveQueueAsPlaylist(name)) { saving = false; onDone() } else error = true }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { saving = false }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
 }
