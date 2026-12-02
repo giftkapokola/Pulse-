@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             PulseTheme {
-                Root(vm)
+                SplashOverlay { Root(vm) }
             }
         }
     }
