@@ -70,7 +70,7 @@ data class LyricsResult(val lrc: String, val plain: String, val instrumental: Bo
 /** Lyrics from LRCLIB (free, no account). Only called when you open the lyrics screen. */
 object LrcLib {
     // Put your own contact (email or website) here; LRCLIB likes apps to identify themselves.
-    private const val UA = "PulseMusic/1.0 ( contact: your-email@example.com )"
+    private const val UA = "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )"
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -97,7 +97,7 @@ object LrcLib {
     )
 
     fun fetch(title: String, artist: String, album: String, durationSec: Long): LyricsResult? {
-        val hasArtist = artist.isNotBlank() && !artist.equals("unknown", true)
+        val hasArtist = artist.isNotBlank() && !artist.startsWith("unknown", true)
         if (hasArtist) {
             var q = "track_name=" + enc(title) + "&artist_name=" + enc(artist)
             if (album.isNotBlank()) q += "&album_name=" + enc(album)
@@ -156,6 +156,14 @@ class LyricsStore(ctx: Context) {
         }
     } catch (t: Throwable) { null }
 
+    /** True when this song has real lyrics saved (not just "instrumental"). */
+    fun hasLyrics(key: String): Boolean {
+        val r = load(key) ?: return false
+        return r.synced.isNotEmpty() || r.plain.isNotBlank()
+    }
+
+    fun keysWithLyrics(songs: List<Song>): Set<String> = songs.mapNotNull { s -> s.key.takeIf { hasLyrics(it) } }.toSet()
+
     fun save(key: String, r: LyricsResult) {
         try {
             file(key).writeText(JSONObject().put("lrc", r.lrc).put("plain", r.plain).put("instrumental", r.instrumental).toString())
@@ -163,9 +171,44 @@ class LyricsStore(ctx: Context) {
     }
 }
 
+/** Looks up lyrics for songs by itself in the background (while Auto-fix is on) so lists can show the Lyric badge. */
+object AutoLyrics {
+    private const val SP = "pulse_auto_lyrics"
+    private const val MAX_PER_RUN = 200
+
+    suspend fun run(ctx: Context, songs: List<Song>, onFound: (String) -> Unit) {
+        if (!AutoFix.enabled(ctx)) return
+        val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+        val tried = HashSet(sp.getStringSet("tried", emptySet()) ?: emptySet())
+        val store = LyricsStore(ctx)
+        val todo = withContext(Dispatchers.IO) {
+            songs.filter { !it.title.startsWith("Unknown title", true) && it.key !in tried && !store.hasLyrics(it.key) }
+        }.take(MAX_PER_RUN)
+        for (s in todo) {
+            if (!AutoFix.enabled(ctx)) return
+            val r = try {
+                withContext(Dispatchers.IO) { LrcLib.fetch(s.title, s.artist, s.album, s.durationMs / 1000) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                return // offline or blocked: try again next launch
+            }
+            if (r != null) {
+                withContext(Dispatchers.IO) { store.save(s.key, r) }
+                if (r.synced.isNotEmpty() || r.plain.isNotBlank()) onFound(s.key)
+            }
+            tried.add(s.key)
+            sp.edit().putStringSet("tried", HashSet(tried)).apply()
+            delay(500)
+        }
+    }
+}
+
+class LyricsUi(val result: LyricsResult?, val loading: Boolean, val failed: Boolean, val retry: () -> Unit)
+
+/** Finds the lyrics of the song that is playing (saved copy first, then online). */
 @Composable
-fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
-    BackHandler { onClose() }
+fun rememberLyricsUi(vm: PlayerVM): LyricsUi {
     val ctx = LocalContext.current.applicationContext
     val item = vm.current
     val mediaId = item?.mediaId
@@ -186,10 +229,17 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
         val key = song?.key ?: (title.lowercase() + "|" + artist.lowercase() + "|" + durSec)
         val store = LyricsStore(ctx)
         val cached = withContext(Dispatchers.IO) { store.load(key) }
-        if (cached != null) { result = cached; loading = false; return@LaunchedEffect }
+        if (cached != null) {
+            result = cached; loading = false
+            if (cached.synced.isNotEmpty() || cached.plain.isNotBlank()) vm.markLyrics(key)
+            return@LaunchedEffect
+        }
         try {
             val r = withContext(Dispatchers.IO) { LrcLib.fetch(title, artist, album, durSec) }
-            if (r != null) withContext(Dispatchers.IO) { store.save(key, r) }
+            if (r != null) {
+                withContext(Dispatchers.IO) { store.save(key, r) }
+                if (r.synced.isNotEmpty() || r.plain.isNotBlank()) vm.markLyrics(key)
+            }
             result = r ?: LyricsResult("", "", false)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -197,9 +247,77 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
         }
         loading = false
     }
+    return LyricsUi(result, loading, failed) { attempt++ }
+}
 
+@Composable
+private fun rememberPosition(vm: PlayerVM): Long {
     var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { pos = vm.position(); delay(250) } }
+    return pos
+}
+
+/** The timed lyrics list (or plain text, or a message). Tap a line to jump there. */
+@Composable
+fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, bottomPad: androidx.compose.ui.unit.Dp = 240.dp, lead: Int = 2) {
+    val r = ui.result
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when {
+            ui.loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = PulsePink, modifier = Modifier.size(40.dp))
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.lyrics_loading), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
+            }
+            ui.failed -> Message(stringResource(R.string.no_internet), true) { ui.retry() }
+            r == null || r.isEmpty -> Message(stringResource(R.string.lyrics_none), true) { ui.retry() }
+            r.instrumental && r.synced.isEmpty() && r.plain.isBlank() -> Message(stringResource(R.string.lyrics_instrumental), false) { }
+            r.synced.isNotEmpty() -> {
+                val lines = r.synced
+                val pos = rememberPosition(vm)
+                val current = remember(pos, lines) { lines.indexOfLast { it.timeMs <= pos + 150 } }
+                val listState = rememberLazyListState()
+                LaunchedEffect(current) { if (current >= 0) listState.animateScrollToItem(maxOf(0, current - lead)) }
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = bottomPad)) {
+                    itemsIndexed(lines) { i, l ->
+                        Text(
+                            l.text.ifEmpty { "\u266A" },
+                            Modifier.fillMaxWidth().clickable { vm.seekTo(l.timeMs) }.padding(vertical = 10.dp),
+                            fontSize = fontSize, lineHeight = fontSize * 1.36f,
+                            fontWeight = if (i == current) FontWeight.Bold else FontWeight.Medium,
+                            color = if (i == current) Color.White else Color.White.copy(alpha = 0.4f)
+                        )
+                    }
+                }
+            }
+            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
+                Text(r.plain, fontSize = 20.sp, lineHeight = 30.sp, color = Color.White.copy(alpha = 0.9f))
+                Spacer(Modifier.height(40.dp))
+            }
+        }
+    }
+}
+
+/** Two lines (this one and the next) shown over the cover while playing. Nothing for songs without timed lyrics. */
+@Composable
+fun LyricsPreview(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier) {
+    val lines = ui.result?.synced ?: emptyList()
+    if (lines.isEmpty()) return
+    val pos = rememberPosition(vm)
+    val cur = lines.indexOfLast { it.timeMs <= pos + 150 }
+    Column(modifier) {
+        if (cur >= 0) Text(lines[cur].text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        val next = lines.getOrNull(cur + 1)
+        if (next != null) Text(next.text.ifEmpty { "\u266A" }, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.55f))
+    }
+}
+
+@Composable
+fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    val item = vm.current
+    val title = item?.mediaMetadata?.title?.toString().orEmpty()
+    val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+    val ui = rememberLyricsUi(vm)
 
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,40 +327,7 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
                 if (artist.isNotEmpty()) Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
             }
         }
-        val r = result
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            when {
-                loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = PulsePink, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.lyrics_loading), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
-                }
-                failed -> Message(stringResource(R.string.no_internet), true) { attempt++ }
-                r == null || r.isEmpty -> Message(stringResource(R.string.lyrics_none), true) { attempt++ }
-                r.instrumental && r.synced.isEmpty() && r.plain.isBlank() -> Message(stringResource(R.string.lyrics_instrumental), false) { }
-                r.synced.isNotEmpty() -> {
-                    val lines = r.synced
-                    val current = remember(pos, lines) { lines.indexOfLast { it.timeMs <= pos + 150 } }
-                    val listState = rememberLazyListState()
-                    LaunchedEffect(current) { if (current >= 0) listState.animateScrollToItem(maxOf(0, current - 2)) }
-                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 240.dp)) {
-                        itemsIndexed(lines) { i, l ->
-                            Text(
-                                l.text.ifEmpty { "\u266A" },
-                                Modifier.fillMaxWidth().clickable { vm.seekTo(l.timeMs) }.padding(vertical = 10.dp),
-                                fontSize = 22.sp, lineHeight = 30.sp,
-                                fontWeight = if (i == current) FontWeight.Bold else FontWeight.Medium,
-                                color = if (i == current) Color.White else Color.White.copy(alpha = 0.4f)
-                            )
-                        }
-                    }
-                }
-                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
-                    Text(r.plain, fontSize = 20.sp, lineHeight = 30.sp, color = Color.White.copy(alpha = 0.9f))
-                    Spacer(Modifier.height(40.dp))
-                }
-            }
-        }
+        LyricsBody(vm, ui, Modifier.weight(1f).fillMaxWidth())
     }
 }
 

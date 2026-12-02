@@ -1,5 +1,18 @@
 package com.pulse.music
 
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -221,6 +234,8 @@ object AutoFix {
     }
 }
 
+data class FixEntry(val title: String, val artist: String, val album: String, val art: String, val oTitle: String, val oArtist: String, val oAlbum: String)
+
 /** Corrections you made, kept on the phone. Your music files are never touched. */
 class SongFixStore(ctx: Context) {
     private val sp = ctx.getSharedPreferences("pulse_song_fixes", Context.MODE_PRIVATE)
@@ -246,10 +261,34 @@ class SongFixStore(ctx: Context) {
         }
     }
 
-    fun put(key: String, title: String, artist: String, album: String, art: String = "") {
+    fun put(
+        key: String, title: String, artist: String, album: String, art: String = "",
+        origTitle: String? = null, origArtist: String? = null, origAlbum: String? = null
+    ) {
         val m = all()
-        m.put(key, JSONObject().put("title", title).put("artist", artist).put("album", album).put("art", art))
+        val old = m.optJSONObject(key)
+        val o = JSONObject().put("title", title).put("artist", artist).put("album", album).put("art", art)
+        // the first values we saw are the originals; keep them across later edits
+        val ot = old?.optString("o_title", "")?.ifEmpty { null } ?: origTitle
+        val oa = old?.optString("o_artist", "")?.ifEmpty { null } ?: origArtist
+        val ob = old?.optString("o_album", "")?.ifEmpty { null } ?: origAlbum
+        if (ot != null) o.put("o_title", ot)
+        if (oa != null) o.put("o_artist", oa)
+        if (ob != null) o.put("o_album", ob)
+        m.put(key, o)
         sp.edit().putString("all", m.toString()).apply()
+    }
+
+    /** What a fixed song looked like before and after, for the Fix songs screen. */
+    fun entry(key: String): FixEntry? {
+        val o = all().optJSONObject(key) ?: return null
+        val parts = key.split('|')
+        return FixEntry(
+            title = o.optString("title"), artist = o.optString("artist"), album = o.optString("album"), art = o.optString("art"),
+            oTitle = o.optString("o_title", "").ifEmpty { parts.getOrElse(0) { "" } },
+            oArtist = o.optString("o_artist", "").ifEmpty { parts.getOrElse(1) { "" } },
+            oAlbum = o.optString("o_album", "")
+        )
     }
 
     fun remove(key: String) {
@@ -372,5 +411,101 @@ fun SongFixSheet(vm: PlayerVM, song: Song) {
             }
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+/** Opened from the Me screen's "Fix songs" row: set FixSongsHost.open = true. */
+object FixSongsHost {
+    var open by mutableStateOf(false)
+}
+
+@Composable
+fun FixSongsScreen(vm: PlayerVM, onBack: () -> Unit) {
+    BackHandler { onBack() }
+    val ctx = LocalContext.current.applicationContext
+    var auto by remember { mutableStateOf(AutoFix.enabled(ctx)) }
+    val store = remember { SongFixStore(ctx) }
+    val fixed = remember(vm.songs) { vm.songs.filter { it.fixKey.isNotEmpty() } }
+    val card = Color(0xFF2A0C16)
+
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text(stringResource(R.string.fix_song_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.auto_fix), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(R.string.auto_fix_desc), fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.55f))
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Switch(
+                        checked = auto,
+                        onCheckedChange = { on ->
+                            auto = on; AutoFix.setEnabled(ctx, on)
+                            if (on) vm.autoFixSongs()
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PulsePink)
+                    )
+                }
+                Text(
+                    stringResource(R.string.song_fix_n, fixed.size),
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+                    fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White
+                )
+                if (fixed.isEmpty()) {
+                    Text(stringResource(R.string.fix_none), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), fontSize = 15.sp, color = Color.White.copy(alpha = 0.55f))
+                }
+            }
+            items(fixed, key = { it.id }) { song ->
+                val e = remember(song.fixKey, song.title, song.artist, song.album, song.artOverride) { store.entry(song.fixKey) }
+                if (e != null) {
+                    val tags = buildList {
+                        if (e.art.isNotEmpty()) add(stringResource(R.string.fix_tag_cover))
+                        if (e.oAlbum.isNotEmpty() && !e.oAlbum.equals(e.album, true)) add(stringResource(R.string.fix_tag_album))
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            .background(card, RoundedCornerShape(16.dp)).padding(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.after_fix), Modifier.weight(1f), fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f))
+                            Text(
+                                stringResource(R.string.undo_fix), fontSize = 15.sp, color = PulsePink,
+                                modifier = Modifier.border(1.dp, PulsePink, RoundedCornerShape(50)).clickable { vm.resetSongFix(song) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FixLine(stringResource(R.string.fix_lbl_song), e.title, Color.White)
+                        FixLine(stringResource(R.string.fix_lbl_artist), e.artist, Color.White)
+                        if (tags.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(tags.joinToString("  |  "), fontSize = 18.sp, color = PulsePink)
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text(stringResource(R.string.original), fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f))
+                        Spacer(Modifier.height(6.dp))
+                        val dim = Color.White.copy(alpha = 0.6f)
+                        FixLine(stringResource(R.string.fix_lbl_song), e.oTitle, dim)
+                        if (!e.oArtist.equals(e.artist, true)) FixLine(stringResource(R.string.fix_lbl_artist), e.oArtist, dim)
+                        if (e.oAlbum.isNotEmpty() && !e.oAlbum.equals(e.album, true)) FixLine(stringResource(R.string.fix_lbl_album), e.oAlbum, dim)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun FixLine(label: String, value: String, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, fontSize = 18.sp, color = color)
+        Spacer(Modifier.width(6.dp))
+        Text(value, Modifier.weight(1f), fontSize = 18.sp, lineHeight = 24.sp, color = color)
     }
 }

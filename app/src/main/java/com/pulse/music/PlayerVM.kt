@@ -38,6 +38,9 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var albums by mutableStateOf<List<AlbumInfo>>(emptyList()); private set
     var artists by mutableStateOf<List<ArtistInfo>>(emptyList()); private set
     var loading by mutableStateOf(false); private set
+    /** Keys of songs that have lyrics saved (drives the "Lyric" badge in lists). */
+    var lyricKeys by mutableStateOf<Set<String>>(emptySet()); private set
+    fun markLyrics(key: String) { if (key !in lyricKeys) lyricKeys = lyricKeys + key }
     var loaded by mutableStateOf(false); private set
     var playlists by mutableStateOf(store.load()); private set
 
@@ -148,7 +151,11 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (loading) return
         loading = true
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { SongFixStore(getApplication()).applyAll(Library.load(getApplication())) }
+            val (list, withLyrics) = withContext(Dispatchers.IO) {
+                val l = SongFixStore(getApplication()).applyAll(Library.load(getApplication()))
+                l to LyricsStore(getApplication()).keysWithLyrics(l)
+            }
+            lyricKeys = withLyrics
             byId = list.associateBy { it.id }
             byKey = list.associateBy { it.key }
             migratePlaylistKeys()
@@ -174,13 +181,19 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 if (cur.fixKey.isNotEmpty()) return@run // you edited it meanwhile
                 fixSong(cur, m.title, m.artist, m.album.ifEmpty { cur.album }, art)
             }
+            AutoLyrics.run(app, songs) { key -> markLyrics(key) }
         }
     }
 
     /** Saves a correction (kept in the app only) and updates every list right away. */
     fun fixSong(song: Song, title: String, artist: String, album: String, art: String = song.artOverride) {
         val orig = song.key
-        SongFixStore(getApplication()).put(orig, title, artist, album, art)
+        SongFixStore(getApplication()).put(
+            orig, title, artist, album, art,
+            if (song.fixKey.isEmpty()) song.title else null,
+            if (song.fixKey.isEmpty()) song.artist else null,
+            if (song.fixKey.isEmpty()) song.album else null
+        )
         val updated = song.copy(title = title, artist = artist, album = album, fixKey = orig, artOverride = art)
         songs = songs.map { if (it.id == updated.id) updated else it }
         byId = songs.associateBy { it.id }

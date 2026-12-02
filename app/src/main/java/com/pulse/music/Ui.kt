@@ -1,5 +1,11 @@
 package com.pulse.music
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
@@ -169,6 +175,9 @@ fun Art(model: Any?, modifier: Modifier, radius: Dp = 10.dp) {
     }
 }
 
+/** Keys of songs that have lyrics, so every list can show the "Lyric" badge. */
+val LocalLyricKeys = compositionLocalOf<Set<String>> { emptySet() }
+
 // ---- entry: permission, then the app ------------------------------------------------------------------
 
 @Composable
@@ -206,7 +215,7 @@ fun Root(vm: PlayerVM) {
                 }) { Text(stringResource(R.string.open_app_settings)) }
             }
         } else {
-            Shell(vm)
+            CompositionLocalProvider(LocalLyricKeys provides vm.lyricKeys) { Shell(vm) }
         }
     }
 }
@@ -358,12 +367,28 @@ fun Shell(vm: PlayerVM) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        when (tab) {
-                            0 -> ForYouTab(vm, onAdd = { pickSong = it })
-                            1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
-                            2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
-                            3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
-                            else -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
+                        // swipe left / right to move between the tabs
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(tab) {
+                                var total = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onDragCancel = { total = 0f },
+                                    onDragEnd = {
+                                        if (total < -110f) tab = (tab + 1).coerceAtMost(4)
+                                        else if (total > 110f) tab = (tab - 1).coerceAtLeast(0)
+                                    },
+                                    onHorizontalDrag = { _, dx -> total += dx }
+                                )
+                            }
+                        ) {
+                            when (tab) {
+                                0 -> ForYouTab(vm, onAdd = { pickSong = it })
+                                1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
+                                2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
+                                3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
+                                else -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
+                            }
                         }
                     }
                 }
@@ -376,6 +401,10 @@ fun Shell(vm: PlayerVM) {
             exit = slideOutVertically { it }
         ) {
             PlayerScreen(vm) { showPlayer = false }
+        }
+
+        if (FixSongsHost.open) {
+            Surface(Modifier.fillMaxSize(), color = Color.Black) { FixSongsScreen(vm) { FixSongsHost.open = false } }
         }
     }
 
@@ -428,10 +457,19 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                 color = if (current) PulsePink else Color.White
             )
             Spacer(Modifier.height(2.dp))
-            Text(
-                song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
-                color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song.key in LocalLyricKeys.current) {
+                    Text(
+                        stringResource(R.string.lyric_badge), fontSize = 10.sp, color = PulsePink, maxLines = 1,
+                        modifier = Modifier.border(1.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+                    color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, "More", tint = if (current) PulsePink else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -801,6 +839,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
 
 // ---- full player --------------------------------------------------------------------------------------
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
@@ -851,7 +890,32 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f, fill = true))
                 // A restrained artwork tile keeps the track identifiable over the immersive backdrop.
-                Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxWidth(.9f).aspectRatio(1f), 24.dp)
+                val lyricsUi = rememberLyricsUi(vm)
+                val pagerState = rememberPagerState(pageCount = { 2 })
+                HorizontalPager(pagerState, Modifier.fillMaxWidth(.9f).aspectRatio(1f)) { page ->
+                    if (page == 0) {
+                        Box(Modifier.fillMaxSize()) {
+                            Art(item?.mediaMetadata?.artworkUri, Modifier.fillMaxSize(), 24.dp)
+                            Box(
+                                Modifier.align(Alignment.BottomStart).fillMaxWidth().clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = .7f)))
+                                    .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 14.dp)
+                            ) { LyricsPreview(vm, lyricsUi, Modifier.fillMaxWidth()) }
+                        }
+                    } else {
+                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .55f))) {
+                            LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 20.sp, bottomPad = 120.dp, lead = 1)
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(2) { i ->
+                        Box(
+                            Modifier.size(if (pagerState.currentPage == i) 8.dp else 6.dp).clip(CircleShape)
+                                .background(if (pagerState.currentPage == i) Color.White else Color.White.copy(alpha = .4f))
+                        )
+                    }
+                }
                 Spacer(Modifier.height(22.dp))
                 Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
