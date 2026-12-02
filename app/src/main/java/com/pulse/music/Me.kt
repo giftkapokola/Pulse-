@@ -77,7 +77,7 @@ import androidx.compose.ui.unit.sp
 
 // ---------------- Edit these ----------------
 // Link people get when they share the app (your APK download page or Play Store page). Leave "" to share text only.
-private const val APP_SHARE_URL = "https://github.com/giftkapokola/pulse-downloads/releases/latest/download/PulseMusic.apk"
+private const val APP_SHARE_URL = "https://github.com/giftkapokola/pulse/releases/latest/download/PulseMusic.apk"
 // Where "Send feedback" emails go.
 private const val FEEDBACK_EMAIL = "support@mail.quotesnova.com"
 // Social links. A row with an empty link is not shown. Fill the link in and it appears.
