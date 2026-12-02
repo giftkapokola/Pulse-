@@ -227,8 +227,24 @@ jobs:
             PulseMusic.aab
 
       # Also puts the APK in the public downloads repo, so the share link always gives the newest version.
+      - name: Check access to the downloads repo
+        if: env.DOWNLOADS_TOKEN != ''
+        continue-on-error: true
+        run: |
+          CODE=$(curl -s -o repo.json -w "%{http_code}" -H "Authorization: Bearer $DOWNLOADS_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$DOWNLOADS_REPO")
+          echo "Repo lookup for $DOWNLOADS_REPO: HTTP $CODE"
+          if [ "$CODE" = "200" ]; then
+            echo "private: $(jq -r .private repo.json)"
+            echo "token can push: $(jq -r .permissions.push repo.json)"
+            { echo "### Downloads repo check"; echo "$DOWNLOADS_REPO: HTTP 200, private=$(jq -r .private repo.json), token can push=$(jq -r .permissions.push repo.json)"; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Cannot see $DOWNLOADS_REPO with this token (HTTP $CODE). Check the repo name and the token's repository access."
+            { echo "### Downloads repo check"; echo "$DOWNLOADS_REPO: HTTP $CODE (repo not found for this token)"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Publish APK to the public downloads repo
         if: env.DOWNLOADS_TOKEN != ''
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.DOWNLOADS_REPO }}
