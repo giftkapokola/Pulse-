@@ -56,13 +56,18 @@ private fun quoteLink(q: JSONObject): String {
 }
 
 suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
-    val conn = URL("https://www.quotesnova.com/api/qotd").openConnection() as HttpURLConnection
+    var conn: HttpURLConnection? = null
     try {
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        conn.setRequestProperty("Accept", "application/json")
-        if (conn.responseCode !in 200..299) return@withContext null
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val c = URL("https://www.quotesnova.com/api/qotd").openConnection() as HttpURLConnection
+        conn = c
+        c.connectTimeout = 10000
+        c.readTimeout = 10000
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("User-Agent", "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )")
+        c.setRequestProperty("Accept-Language", "en")
+        c.instanceFollowRedirects = true
+        if (c.responseCode !in 200..299) return@withContext null
+        val body = c.inputStream.bufferedReader().use { it.readText() }
         val q = JSONObject(body).optJSONObject("quote") ?: return@withContext null
         DailyQuote(
             text = q.optString("text"),
@@ -73,7 +78,7 @@ suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
     } catch (e: Exception) {
         null
     } finally {
-        conn.disconnect()
+        try { conn?.disconnect() } catch (e: Exception) { }
     }
 }
 
