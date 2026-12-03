@@ -21,7 +21,9 @@ data class Song(
     /** A cover picture you picked (file:// address inside the app). Empty = the phone's own art. */
     val artOverride: String = "",
     /** The folder the file lives in, e.g. "Music/Rock/" (empty if the phone does not say). */
-    val folder: String = ""
+    val folder: String = "",
+    /** The file name on the phone, e.g. "Song.mp3" (used to match imported playlists and to write tags). */
+    val fileName: String = ""
 ) {
     /** Stays the same if MediaStore hands out new ids (rescan, restore on a new phone). */
     val key: String get() = fixKey.ifEmpty { "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}" }
@@ -73,6 +75,7 @@ object Library {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DISPLAY_NAME,
             if (android.os.Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA
         )
         val sel = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${MinDuration.get(ctx) * 1000L}"
@@ -89,6 +92,7 @@ object Library {
                 val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                 val iAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val iPath = c.getColumnIndexOrThrow(
                     if (android.os.Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA
                 )
@@ -105,7 +109,8 @@ object Library {
                             durationMs = c.getLong(iDur),
                             track = c.getInt(iTrack) % 1000,
                             dateAdded = c.getLong(iAdded),
-                            folder = folderOf(c.getString(iPath))
+                            folder = folderOf(c.getString(iPath)),
+                            fileName = c.getString(iName) ?: ""
                         )
                     )
                 }

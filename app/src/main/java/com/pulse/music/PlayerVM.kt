@@ -2,6 +2,7 @@ package com.pulse.music
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -81,6 +82,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private val favStore = FavStore(app)
     var favorites by mutableStateOf(favStore.loadFavs()); private set
     var history by mutableStateOf(favStore.loadHistory()); private set
+
+    // the lock-screen heart button changes favorites from the service: pick that up here
+    private val favListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+        if (k == "favs") favorites = favStore.loadFavs()
+    }
+    init { app.getSharedPreferences("pulse_favs", android.content.Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(favListener) }
 
     fun isFavorite(song: Song) = song.key in favorites
 
@@ -264,6 +271,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        getApplication<Application>().getSharedPreferences("pulse_favs", android.content.Context.MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(favListener)
         prefs.playedMs = playedMs
         controller?.release()
         controller = null
@@ -412,6 +421,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         controller?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
     }
 
+    // A-B loop (-1 = not set)
+    val abA: Long get() = extras.getLong("ab_a", -1L)
+    val abB: Long get() = extras.getLong("ab_b", -1L)
+    fun setAb(a: Long, b: Long) = command(PlaybackService.CMD_AB, bundleOf("a" to a, "b" to b))
+    fun clearAb() = setAb(-1L, -1L)
+
     fun setSleep(minutes: Int) = command(PlaybackService.CMD_SLEEP, bundleOf("minutes" to minutes))
     fun setSleepEndOfSong() = setSleep(-1)
     val speed: Float get() = extras.getFloat("speed", 1f)
@@ -529,6 +544,73 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    // ---- playlists made of rules ----------------------------------------------------------------
+
+    private val ruleStore = RuleStore(app)
+    var ruleLists by mutableStateOf(ruleStore.load()); private set
+
+    /** Adds a rule playlist, or replaces the one called [oldName]. Returns false if the name is empty or taken. */
+    fun saveRuleList(oldName: String?, p: RulePlaylist): Boolean {
+        val n = p.name.trim()
+        if (n.isEmpty()) return false
+        if (ruleLists.any { it.name.equals(n, ignoreCase = true) && !it.name.equals(oldName, ignoreCase = true) }) return false
+        val fixed = p.copy(name = n)
+        ruleLists = if (oldName != null && ruleLists.any { it.name == oldName })
+            ruleLists.map { if (it.name == oldName) fixed else it } else ruleLists + fixed
+        ruleStore.save(ruleLists)
+        return true
+    }
+
+    fun deleteRuleList(name: String) {
+        ruleLists = ruleLists.filter { it.name != name }
+        ruleStore.save(ruleLists)
+    }
+
+    fun ruleSongs(name: String): List<Song> = ruleLists.firstOrNull { it.name == name }?.let { SmartRules.songs(this, it) } ?: emptyList()
+
+    // ---- playlist import ------------------------------------------------------------------------
+
+    /** Creates a playlist from songs found by the importer. Returns the name it got (a number is added if the name is taken). */
+    fun createPlaylistFrom(name: String, list: List<Song>): String {
+        val base = name.trim().ifEmpty { "Imported playlist" }
+        var n = base
+        var i = 2
+        while (playlists.any { it.name.equals(n, ignoreCase = true) }) { n = "$base ($i)"; i++ }
+        savePlaylists(playlists + build(n, list.distinctBy { it.id }.map { it.id to it.key }))
+        return n
+    }
+
+    // ---- tag editor helpers ---------------------------------------------------------------------
+
+    /** Waits until the library has been read again from the phone. */
+    suspend fun reloadAndWait() {
+        while (loading) delay(50)
+        refresh()
+        delay(50)
+        while (loading) delay(50)
+    }
+
+    fun songById(id: Long): Song? = byId[id]
+
+    /**
+     * A song got new title/artist: its stable key changes, so favorites, playlists, play counts and lyrics
+     * are moved to the new key and nothing is lost.
+     */
+    fun rekeySong(old: String, new: String) {
+        if (old == new || old.isEmpty() || new.isEmpty()) return
+        savePlaylists(playlists.map { p -> build(p.name, p.entries().map { (id, k) -> id to (if (k == old) new else k) }) })
+        if (old in favorites) { favorites = favorites - old + new; favStore.saveFavs(favorites) }
+        history = history.map { if (it == old) new else it }.distinct()
+        favStore.saveHistory(history)
+        playCounts[old]?.let { c ->
+            playCounts = (playCounts - old) + (new to (c + (playCounts[new] ?: 0)))
+            playStats.save(playCounts)
+        }
+        val ls = LyricsStore(getApplication())
+        ls.load(old)?.let { ls.save(new, it); markLyrics(new) }
+        SongFixStore(getApplication()).remove(old)
+    }
+
     // ---- backup and restore ---------------------------------------------------------------------
 
     fun exportBackup(): String {
@@ -541,6 +623,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         val ok = Backup.import(getApplication(), text)
         if (ok) {
             playlists = store.load()
+            ruleLists = ruleStore.load()
             playCounts = playStats.load()
             dayMs = favStore.loadDays()
             ThemeStore.load(getApplication()); style = resolveStyle()

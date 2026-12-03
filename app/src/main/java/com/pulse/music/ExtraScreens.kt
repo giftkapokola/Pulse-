@@ -167,6 +167,13 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             }
             HorizontalDivider(color = HairLine)
 
+            SwitchRow(
+                "Gapless playback",
+                "Songs flow into each other with no pause, good for live albums and mixes. Turning it off switches crossfade on (3s).",
+                ex.getInt("fx_gapless", 1) == 1
+            ) { vm.setFx("gapless", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
             Row(
                 Modifier.fillMaxWidth().clickable {
                     try {
@@ -197,12 +204,6 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             HorizontalDivider(color = HairLine)
 
             SwitchRow(
-                stringResource(R.string.pause_unplug), stringResource(R.string.pause_unplug_body),
-                ex.getInt("fx_noisy", 1) == 1
-            ) { vm.setFx("noisy", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
                 stringResource(R.string.skip_silence), stringResource(R.string.skip_silence_body),
                 ex.getInt("fx_skip", 0) == 1
             ) { vm.setFx("skip", if (it) 1 else 0) }
@@ -218,6 +219,48 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
                 stringResource(R.string.vol_norm), stringResource(R.string.vol_norm_body),
                 ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
             ) { vm.setFx("norm", if (it) 1 else 0) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Auto pause and resume", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        PageCard {
+            SwitchRow(
+                stringResource(R.string.pause_unplug), stringResource(R.string.pause_unplug_body),
+                ex.getInt("fx_noisy", 1) == 1
+            ) { vm.setFx("noisy", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
+            val resumeOn = ex.getInt("fx_resume_dev", 0) == 1
+            val win = ex.getInt("fx_resume_win", 10).coerceIn(1, 60)
+            SwitchRow(
+                "Resume when headphones reconnect",
+                "Continues the music if it paused because headphones or Bluetooth disconnected and you reconnect within the time below. A song you paused yourself stays paused.",
+                resumeOn
+            ) { vm.setFx("resume_dev", if (it) 1 else 0) }
+            if (resumeOn) {
+                Column(Modifier.padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reconnect within", Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+                        Text("$win min", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    LiveSlider(win, 60, true) { vm.setFx("resume_win", it.coerceAtLeast(1)) }
+                }
+            }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                "Start music when Bluetooth connects",
+                "Starts your last queue when a car or Bluetooth speaker connects. Works while Pulse is still running in the background (Android may block it after the app was fully closed).",
+                ex.getInt("fx_start_bt", 0) == 1
+            ) { vm.setFx("start_bt", if (it) 1 else 0) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Lock screen", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        PageCard {
+            SwitchRow(
+                "Favorite and repeat buttons",
+                "Adds a heart and a repeat button to the notification and the lock screen player.",
+                ex.getInt("fx_lock_btn", 1) == 1
+            ) { vm.setFx("lock_btn", if (it) 1 else 0) }
         }
         Spacer(Modifier.height(16.dp))
         PageCard {

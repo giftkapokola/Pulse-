@@ -492,7 +492,7 @@ fun Shell(vm: PlayerVM) {
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
                                 3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
-                                4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }) { detailKind = 2; detailKey = it }
+                                4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }, { detailKind = 6; detailKey = it }) { detailKind = 2; detailKey = it }
                                 5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
                                 6 -> GenresTab(vm, q) { detailKind = 4; detailKey = it }
                                 else -> QuotesNovaTab()
@@ -511,6 +511,11 @@ fun Shell(vm: PlayerVM) {
             PlayerScreen(vm) { showPlayer = false }
         }
 
+        RuleEditorHost.open?.let { draft ->
+            Surface(Modifier.fillMaxSize(), color = Color.Black) {
+                RuleEditorScreen(vm, draft, RuleEditorHost.oldName) { RuleEditorHost.close() }
+            }
+        }
         if (FixSongsHost.open) {
             Surface(Modifier.fillMaxSize(), color = Color.Black) { FixSongsScreen(vm) { FixSongsHost.open = false } }
         }
@@ -525,6 +530,7 @@ fun Shell(vm: PlayerVM) {
         )
     }
     SongFixHost.song?.let { SongFixSheet(vm, it) }
+    TagEditorHost.song?.let { TagEditorSheet(vm, it) }
     DetailsHost.song?.let { SongDetailsDialog(vm, it) { DetailsHost.song = null } }
     if (showQueue) QueueDialog(vm) { showQueue = false }
     val song = pickSong
@@ -541,6 +547,7 @@ private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List
         stringResource(R.string.menu_add_queue) to { vm.addToQueue(song) },
         stringResource(R.string.menu_add_playlist) to { onAdd(song) },
         stringResource(R.string.edit_song) to { SongFixHost.song = song },
+        "Edit tags (in file)" to { TagEditorHost.song = song },
         (if (vm.isFavorite(song)) "Remove from favorites" else "Add to favorites") to { vm.toggleFavorite(song) },
         "Song details" to { DetailsHost.song = song },
         "Share" to { shareSong(ctx, song) },
@@ -1024,14 +1031,14 @@ fun FoldersTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
 }
 
 @Composable
-fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpen: (String) -> Unit) {
+fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpenRule: (String) -> Unit, onOpen: (String) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    var deletingRule by remember { mutableStateOf<String?>(null) }
+    rememberGenres(vm) // rule playlists can match on genre, so make sure the genres are loaded
     Column(Modifier.fillMaxSize()) {
-        OutlinedButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.new_playlist))
-        }
-        if (vm.playlists.isEmpty()) {
+        PlaylistActions(vm, onNew = { creating = true })
+        if (vm.playlists.isEmpty() && vm.ruleLists.isEmpty()) {
             Text(stringResource(R.string.no_playlists), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -1043,6 +1050,18 @@ fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpen: (String) -
                         Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         Text("Auto playlist \u00B7 " + stringResource(R.string.n_songs, SmartLists.songs(vm, n).size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+            items(vm.ruleLists, key = { "rule:" + it.name }) { rp ->
+                val count = remember(rp, vm.songs, vm.playCounts, vm.favorites, vm.lyricKeys, GenreCache.list) { SmartRules.songs(vm, rp).size }
+                Row(Modifier.fillMaxWidth().clickable { onOpenRule(rp.name) }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.LibraryMusic, null, tint = PulsePink, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(rp.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text("Rules \u00B7 " + stringResource(R.string.n_songs, count), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { deletingRule = rp.name }) { Icon(Icons.Filled.Delete, "Delete rule playlist") }
                 }
             }
             items(vm.playlists, key = { it.name }) { p ->
@@ -1059,6 +1078,16 @@ fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpen: (String) -
         }
     }
     if (creating) NewPlaylistDialog(vm, onDone = { creating = false })
+    val delRule = deletingRule
+    if (delRule != null) {
+        AlertDialog(
+            onDismissRequest = { deletingRule = null },
+            title = { Text("Delete rule playlist?") },
+            text = { Text("\"$delRule\" will be removed. Your songs are not deleted.") },
+            confirmButton = { TextButton(onClick = { vm.deleteRuleList(delRule); deletingRule = null }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { deletingRule = null }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
     val del = deleting
     if (del != null) {
         AlertDialog(
@@ -1166,13 +1195,19 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
             title = d.key; list = g?.songs ?: emptyList()
         }
         5 -> { title = d.key; list = SmartLists.songs(vm, d.key) }
+        6 -> { title = d.key; list = remember(d.key, vm.ruleLists, vm.songs, vm.playCounts, vm.favorites, vm.lyricKeys, GenreCache.list) { vm.ruleSongs(d.key) } }
         else -> { title = d.key; list = vm.playlistSongs(d.key) }
     }
     val currentId = vm.current?.mediaId
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (d.kind == 6) {
+            PlaylistExportButton(list, title)
+            IconButton(onClick = { RuleEditorHost.edit(vm.ruleLists.firstOrNull { it.name == d.key }) }) { Icon(Icons.Filled.Edit, "Edit rules") }
+        }
         if (d.kind == 2) {
+            PlaylistExportButton(list, title)
             IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, "Rename playlist") }
             IconButton(onClick = { reordering = !reordering }, enabled = list.size > 1) {
                 Icon(if (reordering) Icons.Filled.Check else Icons.Filled.SwapVert, if (reordering) "Done" else "Reorder", tint = if (reordering) PulsePink else Color.White)
@@ -1374,7 +1409,8 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     Text(fmt(shown.toLong()), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
                     Text(fmt(duration), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(12.dp))
+                AbLoopBar(vm, position)
+                Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { vm.toggleShuffle() }) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (vm.shuffle) PulsePink else Color.White) }
                     IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(36.dp)) }

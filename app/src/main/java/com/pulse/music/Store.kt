@@ -128,6 +128,7 @@ object Backup {
         prefsJson(ctx, "pulse_themes", "diy")?.let { o.put("themes_diy", JSONArray(it)) }
         prefsJson(ctx, "pulse_favs", "days")?.let { o.put("days", JSONObject(it)) }
         prefsJson(ctx, "pulse_lyrics_prefs", "offsets")?.let { o.put("lyric_offsets", JSONObject(it)) }
+        prefsJson(ctx, "pulse_rule_playlists", "all")?.let { o.put("rule_playlists", JSONArray(it)) }
         return o.toString()
     }
 
@@ -146,6 +147,7 @@ object Backup {
         put("pulse_favs", "days", o.optJSONObject("days"))
         put("pulse_themes", "diy", o.optJSONArray("themes_diy"))
         put("pulse_lyrics_prefs", "offsets", o.optJSONObject("lyric_offsets"))
+        put("pulse_rule_playlists", "all", o.optJSONArray("rule_playlists"))
         return true
     }
 }
