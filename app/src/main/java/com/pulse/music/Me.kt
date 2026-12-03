@@ -194,6 +194,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         12 -> QuotesNovaSitePage { page = 0 }
         13 -> FollowPage { page = 0 }
         14 -> ReplayPage(vm) { page = 0 }
+        15 -> FontPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -276,6 +277,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         SectionTitle("App")
         MenuCard {
             MenuRow(stringResource(R.string.language), Icons.Filled.Language) { openPage(4) }
+            MenuRow("Font", Icons.Filled.Checkroom) { openPage(15) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }

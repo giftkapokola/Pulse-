@@ -6,19 +6,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 
 val PulsePink = Color(0xFFFF2D78)
 
-/** Inter: the closest free font to the one ChatGPT uses (Sohne is a paid font and cannot be bundled). */
-val AppFont = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold)
-)
+// The font is chosen in Me > Font (see Fonts.kt). Inter is the default.
 
 private fun Typography.withFont(f: FontFamily) = copy(
     displayLarge = displayLarge.copy(fontFamily = f),
@@ -64,7 +56,7 @@ private val PulseScheme = darkColorScheme(
 fun PulseTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = PulseScheme,
-        typography = Typography().withFont(AppFont),
+        typography = Typography().withFont(FontStore.family),
         content = content
     )
 }

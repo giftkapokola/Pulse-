@@ -65,7 +65,7 @@ fun applyNavBar(view: View, hide: Boolean) {
 // ---- shared page pieces --------------------------------------------------------------------------------
 
 @Composable
-private fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val (wash, fade) = headerBrushes(vm.style)
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(
@@ -88,7 +88,7 @@ private fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: 
 }
 
 @Composable
-private fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 18.dp, vertical = 8.dp),
         content = content
