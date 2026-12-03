@@ -233,7 +233,11 @@ class PlaybackService : MediaLibraryService() {
         eqOn = prefs.getBoolean("eq_on", false)
 
         audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        player = ExoPlayer.Builder(this)
+        // Float output keeps every song in the same PCM format, so the audio track is not rebuilt between songs (no gap).
+        val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this)
+            .setEnableAudioFloatOutput(true)
+            .setEnableAudioTrackPlaybackParams(false)
+        player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(audioAttrs, fx("focus") == 0)
             .setHandleAudioBecomingNoisy(fx("noisy", 1) == 1)
             .setWakeMode(C.WAKE_MODE_LOCAL)

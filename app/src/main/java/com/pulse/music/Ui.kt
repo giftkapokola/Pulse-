@@ -25,6 +25,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -529,6 +533,9 @@ fun Shell(vm: PlayerVM) {
             onClose = { showSort = false }
         )
     }
+    if (SelectionHost.active) {
+        Box(Modifier.fillMaxWidth()) { SelectionBar(vm, visibleSongs) }
+    }
     SongFixHost.song?.let { SongFixSheet(vm, it) }
     TagEditorHost.song?.let { TagEditorSheet(vm, it) }
     DetailsHost.song?.let { SongDetailsDialog(vm, it) { DetailsHost.song = null } }
@@ -556,6 +563,55 @@ private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List
 }
 
 object DetailsHost { var song by mutableStateOf<Song?>(null) }
+
+/** The songs picked by long-pressing a row. While any are picked, taps add / remove songs instead of playing. */
+object SelectionHost {
+    var ids by mutableStateOf<Set<Long>>(emptySet())
+    val active: Boolean get() = ids.isNotEmpty()
+    fun toggle(id: Long) { ids = if (id in ids) ids - id else ids + id }
+    fun clear() { ids = emptySet() }
+}
+
+/** Bar shown over the top of the screen while songs are selected: select all, play, queue, delete. */
+@Composable
+fun SelectionBar(vm: PlayerVM, visible: List<Song>) {
+    val ctx = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode == android.app.Activity.RESULT_OK) vm.afterDelete()
+    }
+    BackHandler(enabled = SelectionHost.active) { SelectionHost.clear() }
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF202020)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { SelectionHost.clear() }) { Icon(Icons.Filled.Close, "Cancel", tint = Color.White) }
+        Text("${SelectionHost.ids.size} selected", Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        IconButton(onClick = { SelectionHost.ids = visible.map { it.id }.toSet() }) { Icon(Icons.Filled.SelectAll, "Select all", tint = Color.White) }
+        IconButton(onClick = { vm.playSelected() }) { Icon(Icons.Filled.PlayArrow, "Play selected", tint = Color.White) }
+        IconButton(onClick = { vm.queueSelected() }) { Icon(Icons.Filled.QueueMusic, "Add to queue", tint = Color.White) }
+        IconButton(onClick = { confirm = true }) { Icon(Icons.Filled.Delete, "Delete selected", tint = Color.White) }
+    }
+    if (confirm) {
+        val n = SelectionHost.ids.size
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete $n song(s)?") },
+            text = { Text("The files are removed from your phone. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    try {
+                        vm.deleteRequest(vm.selectedSongs())?.let { deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+                    } catch (t: Throwable) {
+                        android.widget.Toast.makeText(ctx, "Could not delete these songs.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+        )
+    }
+}
 
 /** Makes the song the phone's ringtone. Android asks once for permission to change system settings. */
 private fun setRingtone(ctx: Context, song: Song) {
@@ -623,12 +679,20 @@ private fun menuIcon(index: Int) = when (index) {
     else -> Icons.Filled.Delete
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, onClick: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val picked = song.id in SelectionHost.ids
+    val selecting = SelectionHost.active
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+        Modifier.fillMaxWidth()
+            .background(if (picked) PulsePink.copy(alpha = 0.18f) else Color.Transparent)
+            .combinedClickable(
+                onClick = { if (selecting) SelectionHost.toggle(song.id) else onClick() },
+                onLongClick = { SelectionHost.toggle(song.id) }
+            )
+            .padding(start = 16.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Art(song.artUri, Modifier.size(52.dp))
@@ -653,7 +717,14 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                 )
             }
         }
-        IconButton(onClick = { open = true }) {
+        if (selecting) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    if (picked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
+                    tint = if (picked) PulsePink else Color.White.copy(alpha = 0.5f)
+                )
+            }
+        } else IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, "More", tint = if (current) PulsePink else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

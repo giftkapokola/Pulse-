@@ -37,6 +37,21 @@ class MainActivity : ComponentActivity() {
                 SplashOverlay { Root(vm) }
             }
         }
+        handleOpenIntent(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenIntent(intent)
+    }
+
+    /** "Open with Pulse" from a file manager, browser, chat app... */
+    private fun handleOpenIntent(i: android.content.Intent?) {
+        if (i == null || i.action != android.content.Intent.ACTION_VIEW) return
+        val uri = i.data ?: return
+        i.action = null // handled: a rotation must not start it again
+        vm.playExternal(uri)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

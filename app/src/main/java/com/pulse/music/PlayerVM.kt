@@ -1,6 +1,7 @@
 package com.pulse.music
 
 import android.app.Application
+import android.os.Build
 import android.content.ComponentName
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -14,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
@@ -133,6 +135,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     // player
     private var controller: MediaController? = null
+    // (a file opened from another app before the player was ready is started once it connects)
     var current by mutableStateOf<MediaItem?>(null); private set
     var isPlaying by mutableStateOf(false); private set
     var shuffle by mutableStateOf(false); private set
@@ -255,6 +258,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 })
                 sync(c, true)
                 extras = c.sessionExtras
+                pendingOpen?.let { playExternal(it) }
             } catch (t: Throwable) {
                 // the service could not be reached; the library still shows
             }
@@ -354,6 +358,57 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.size - 1), 0L)
         c.prepare()
         c.play()
+    }
+
+    /** A song opened from another app ("Open with"): plays it now, using the library entry if the phone knows the file. */
+    private var pendingOpen: android.net.Uri? = null
+    fun playExternal(uri: android.net.Uri) {
+        val c = controller
+        if (c == null) { pendingOpen = uri; return }
+        pendingOpen = null
+        var title = ""; var artist = ""
+        try {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(getApplication<Application>(), uri)
+                title = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE) ?: ""
+                artist = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: ""
+            } finally { try { r.release() } catch (t: Throwable) { } }
+        } catch (t: Throwable) { }
+        if (title.isEmpty()) title = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Audio"
+        val item = MediaItem.Builder()
+            .setMediaId(uri.toString())
+            .setUri(uri)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(artist).setIsPlayable(true).build())
+            .build()
+        c.setMediaItems(listOf(item), 0, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    /** Deletes the selected songs from the phone. Android 11+ shows its own confirmation; older versions delete directly. */
+    fun deleteRequest(songs: List<Song>): android.content.IntentSender? {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return android.provider.MediaStore.createDeleteRequest(getApplication<Application>().contentResolver, songs.map { it.uri }).intentSender
+        }
+        var failed = 0
+        for (s in songs) {
+            try { if (getApplication<Application>().contentResolver.delete(s.uri, null, null) == 0) failed++ } catch (t: Throwable) { failed++ }
+        }
+        if (failed > 0) toast("Could not delete $failed song(s)")
+        afterDelete()
+        return null
+    }
+    fun afterDelete() { SelectionHost.clear(); refresh() }
+
+    // ---- selecting several songs ----------------------------------------------------------------
+    fun selectedSongs(): List<Song> = songs.filter { it.id in SelectionHost.ids }
+    fun playSelected() { val l = selectedSongs(); if (l.isNotEmpty()) play(l, 0); SelectionHost.clear() }
+    fun queueSelected() {
+        val l = selectedSongs(); val c = controller
+        if (l.isEmpty() || c == null) return
+        if (c.mediaItemCount == 0) play(l, 0) else { c.addMediaItems(l.map { it.toMediaItem() }); toast("Added ${l.size} to queue") }
+        SelectionHost.clear()
     }
 
     fun shuffleAll(list: List<Song>) {
