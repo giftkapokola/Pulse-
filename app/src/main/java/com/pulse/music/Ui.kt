@@ -150,6 +150,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -313,14 +314,14 @@ fun Root(vm: PlayerVM) {
     }
 }
 
-private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist
+private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist, 3 folder, 4 genre, 5 auto playlist
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 7 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 8 })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -403,7 +404,9 @@ fun Shell(vm: PlayerVM) {
                     SearchScreen(
                         vm, query, { query = it }, visibleSongs, onClose = { query = ""; searching = false }, onAdd = { pickSong = it },
                         onOpenAlbum = { query = ""; searching = false; detailKind = 0; detailKey = it.toString() },
-                        onOpenArtist = { query = ""; searching = false; detailKind = 1; detailKey = it }
+                        onOpenArtist = { query = ""; searching = false; detailKind = 1; detailKey = it },
+                        onOpenPlaylist = { query = ""; searching = false; detailKind = 2; detailKey = it },
+                        onOpenGenre = { query = ""; searching = false; detailKind = 4; detailKey = it }
                     )
                 } else if (d != null) {
                     Column(Modifier.statusBarsPadding().fillMaxSize()) {
@@ -426,7 +429,7 @@ fun Shell(vm: PlayerVM) {
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "QuotesNova")).forEachIndexed { i, name ->
+                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "Genres", "QuotesNova")).forEachIndexed { i, name ->
                                 // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
                                 val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
                                 Column(
@@ -489,8 +492,9 @@ fun Shell(vm: PlayerVM) {
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
                                 3 -> ArtistsTab(vm, q) { detailKind = 1; detailKey = it }
-                                4 -> PlaylistsTab(vm) { detailKind = 2; detailKey = it }
+                                4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }) { detailKind = 2; detailKey = it }
                                 5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
+                                6 -> GenresTab(vm, q) { detailKind = 4; detailKey = it }
                                 else -> QuotesNovaTab()
                             }
                         }
@@ -724,7 +728,8 @@ private fun SortSheet(by: Int, asc: Boolean, onBy: (Int) -> Unit, onAsc: (Boolea
 private fun SearchScreen(
     vm: PlayerVM, query: String, onQuery: (String) -> Unit, results: List<Song>,
     onClose: () -> Unit, onAdd: (Song) -> Unit,
-    onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit
+    onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit, onOpenGenre: (String) -> Unit
 ) {
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
@@ -754,8 +759,11 @@ private fun SearchScreen(
             val q = query.trim().lowercase()
             val artistHits = remember(vm.artists, q) { vm.artists.filter { it.name.lowercase().contains(q) }.take(5) }
             val albumHits = remember(vm.albums, q) { vm.albums.filter { it.name.lowercase().contains(q) || it.artist.lowercase().contains(q) }.take(5) }
+            val playlistHits = remember(vm.playlists, q) { vm.playlists.filter { it.name.lowercase().contains(q) }.take(5) }
+            val genreList = rememberGenres(vm)
+            val genreHits = remember(genreList, q) { genreList.filter { it.name.lowercase().contains(q) }.take(5) }
             val currentId = vm.current?.mediaId
-            if (results.isEmpty() && artistHits.isEmpty() && albumHits.isEmpty()) {
+            if (results.isEmpty() && artistHits.isEmpty() && albumHits.isEmpty() && playlistHits.isEmpty() && genreHits.isEmpty()) {
                 Text(stringResource(R.string.no_match), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -783,6 +791,32 @@ private fun SearchScreen(
                                 Column {
                                     Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
                                     Text(a.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (playlistHits.isNotEmpty()) {
+                        item { SearchHeader("Playlists") }
+                        items(playlistHits, key = { "pl-" + it.name }) { p ->
+                            Row(Modifier.fillMaxWidth().clickable { onOpenPlaylist(p.name) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.PlaylistPlay, null, tint = PulsePink, modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.width(16.dp))
+                                Column {
+                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
+                                    Text(stringResource(R.string.n_songs, p.ids.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (genreHits.isNotEmpty()) {
+                        item { SearchHeader("Genres") }
+                        items(genreHits, key = { "ge-" + it.name }) { g ->
+                            Row(Modifier.fillMaxWidth().clickable { onOpenGenre(g.name) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.LibraryMusic, null, tint = PulsePink, modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.width(16.dp))
+                                Column {
+                                    Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, color = Color.White)
+                                    Text(stringResource(R.string.n_songs, g.songs.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -936,6 +970,40 @@ fun ArtistsTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
     }
 }
 
+/** The phone's genres, read once off the main thread and kept for the detail page and search. */
+@Composable
+fun rememberGenres(vm: PlayerVM): List<GenreInfo> {
+    val ctx = LocalContext.current.applicationContext
+    val genres by produceState(GenreCache.list, vm.songs) {
+        val songs = vm.songs
+        value = withContext(Dispatchers.IO) { Genres.load(ctx, songs) }
+        GenreCache.list = value
+    }
+    return genres
+}
+
+@Composable
+fun GenresTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
+    val all = rememberGenres(vm)
+    val list = if (q.isEmpty()) all else all.filter { it.name.lowercase().contains(q) }
+    if (all.isEmpty()) {
+        Text("No genres found. Genres come from the tags inside your song files.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(list, key = { it.name }) { g ->
+            Row(Modifier.fillMaxWidth().clickable { onOpen(g.name) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.LibraryMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.n_songs, g.songs.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun FoldersTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
     val all = remember(vm.songs) { vm.folders }
@@ -956,7 +1024,7 @@ fun FoldersTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
 }
 
 @Composable
-fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
+fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpen: (String) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -967,6 +1035,16 @@ fun PlaylistsTab(vm: PlayerVM, onOpen: (String) -> Unit) {
             Text(stringResource(R.string.no_playlists), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.fillMaxSize()) {
+            items(SmartLists.names, key = { "smart:" + it }) { n ->
+                Row(Modifier.fillMaxWidth().clickable { onOpenSmart(n) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.LibraryMusic, null, tint = PulsePink, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text("Auto playlist \u00B7 " + stringResource(R.string.n_songs, SmartLists.songs(vm, n).size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             items(vm.playlists, key = { it.name }) { p ->
                 Row(Modifier.fillMaxWidth().clickable { onOpen(p.name) }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlaylistPlay, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
@@ -1083,6 +1161,11 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
             val f = vm.folders.firstOrNull { it.path == d.key }
             title = f?.name ?: "Folder"; list = f?.songs ?: emptyList()
         }
+        4 -> {
+            val g = GenreCache.list.firstOrNull { it.name == d.key }
+            title = d.key; list = g?.songs ?: emptyList()
+        }
+        5 -> { title = d.key; list = SmartLists.songs(vm, d.key) }
         else -> { title = d.key; list = vm.playlistSongs(d.key) }
     }
     val currentId = vm.current?.mediaId

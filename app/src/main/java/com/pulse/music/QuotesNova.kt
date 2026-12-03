@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
@@ -141,7 +142,7 @@ fun QuotesNovaTab() {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QuotePill("Share", filled = false) {
                         val text = "\u201C" + q.text + "\u201D\n\u2014 " + q.author + "\n\n" + q.link
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
@@ -150,6 +151,7 @@ fun QuotesNovaTab() {
                         } catch (e: Exception) {
                         }
                     }
+                    QuotePill("Share image", filled = false) { ShareCards.quote(ctx, q.text, q.author) }
                     QuotePill("Open on site", filled = false) {
                         try {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(q.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

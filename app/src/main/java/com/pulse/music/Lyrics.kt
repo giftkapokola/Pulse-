@@ -432,6 +432,14 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
                     ctx.startActivity(android.content.Intent.createChooser(send, null))
                 }
             ) { Text("Share line", color = Color.White) }
+            TextButton(
+                enabled = curLine >= 0 || ui.result?.plain?.isNotBlank() == true,
+                onClick = {
+                    val line = if (curLine >= 0) lines[curLine].text else ""
+                    val body = if (line.isNotBlank()) line else ui.result?.plain?.lines()?.firstOrNull { it.isNotBlank() }.orEmpty()
+                    ShareCards.lyric(ctx, body, title, artist)
+                }
+            ) { Text("Share image", color = Color.White) }
         }
         LyricsBody(vm, ui, Modifier.weight(1f).fillMaxWidth())
     }

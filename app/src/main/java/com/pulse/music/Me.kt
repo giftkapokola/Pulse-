@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -190,6 +192,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         10 -> StatsPage(vm) { page = 0 }
         11 -> QuotesPage { page = 0 }
         12 -> QuotesNovaSitePage { page = 0 }
+        13 -> FollowPage { page = 0 }
+        14 -> ReplayPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -244,29 +248,37 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
-        // menu list
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)
-        ) {
+        // menu, in groups
+        SectionTitle("Music")
+        MenuCard {
             MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { openPage(1) }
-            MenuRow(stringResource(R.string.eq_sound), Icons.Filled.Equalizer) { openPage(2) }
-            MenuRow(stringResource(R.string.language), Icons.Filled.Info) { openPage(4) }
             MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { openPage(5) }
             MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
-            MenuRow("Listening stats", Icons.Filled.Star) { openPage(10) }
+            MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
             MenuRow("Backup and restore", Icons.Filled.Build) { openPage(9) }
-            MenuRow("Quotes", Icons.Filled.Notifications) { openPage(11) }
+        }
+        SectionTitle("Your listening")
+        MenuCard {
+            MenuRow("Pulse Replay", Icons.Filled.Star) { openPage(14) }
+            MenuRow("Listening stats", Icons.Filled.Equalizer) { openPage(10) }
+        }
+        SectionTitle("Quotes")
+        MenuCard {
+            MenuRow("Daily quote and widget", Icons.Filled.Notifications) { openPage(11) }
             MenuRow("QuotesNova website", Icons.Filled.Language) { openPage(12) }
+        }
+        SectionTitle("Connect")
+        MenuCard {
+            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
+            MenuRow("Share the app", Icons.Filled.Share) { shareApp(ctx) }
+            MenuRow("Send feedback", Icons.Filled.Email) { sendFeedback(ctx) }
+        }
+        SectionTitle("App")
+        MenuCard {
+            MenuRow(stringResource(R.string.language), Icons.Filled.Language) { openPage(4) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
-            MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
-            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, icon) ->
-                MenuRow(label, icon) { openUrl(ctx, url) }
-            }
-            MenuRow("Share the app", Icons.Filled.Share) { shareApp(ctx) }
-            MenuRow("Send feedback", Icons.Filled.Email) { sendFeedback(ctx) }
             MenuRow("Check for updates", Icons.Filled.Refresh) {
                 upd = 1
                 scope.launch {
@@ -328,6 +340,43 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Text(label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text, Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp),
+        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f)
+    )
+}
+
+@Composable
+private fun MenuCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun FollowPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Follow us", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+            MenuCard {
+                SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, icon) ->
+                    MenuRow(label, icon) { openUrl(ctx, url) }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.navigationBarsPadding())
+        }
     }
 }
 

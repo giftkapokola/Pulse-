@@ -73,6 +73,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     private fun countPlay(song: Song) {
         playCounts = playCounts + (song.key to ((playCounts[song.key] ?: 0) + 1))
         playStats.save(playCounts)
+        ReplayLog.record(getApplication(), song)
     }
     var playlists by mutableStateOf(store.load()); private set
 
