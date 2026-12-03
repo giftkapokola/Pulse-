@@ -237,10 +237,22 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
 // ---- about ---------------------------------------------------------------------------------------------
 
 @Composable
+private fun AboutRow(label: String, value: String = "", onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
+        if (value.isNotEmpty()) Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
+        if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
 fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (t: Throwable) { "" }
-    PageFrame(vm, "About us", onBack) {
+    PageFrame(vm, "About", onBack) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.size(96.dp).clip(CircleShape).background(Brush.linearGradient(HeaderStyles[vm.style.coerceIn(0, HeaderStyles.lastIndex)].colors)),
@@ -249,27 +261,49 @@ fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text("Pulse Music", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.version_fmt, version ?: ""), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
+            Text("Your music, offline.", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.height(2.dp))
+            Text(stringResource(R.string.version_fmt, version ?: ""), fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f))
         }
         Spacer(Modifier.height(8.dp))
         PageCard {
             Text(
-                stringResource(R.string.about_desc),
+                "Pulse Music is a music player for Android. It plays the songs already on your phone, with no account and no internet needed.",
                 color = Color.White, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(vertical = 12.dp)
             )
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Text(
-                stringResource(R.string.about_privacy),
+                "Equalizer and sound effects, lyrics, playlists, sleep timer, themes, home-screen widgets and a daily quote from QuotesNova.",
                 color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(vertical = 12.dp)
             )
         }
         Spacer(Modifier.height(16.dp))
         PageCard {
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.version_label), Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
-                Text(version ?: "", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
-            }
+            Text("Privacy", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                stringResource(R.string.about_privacy),
+                color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
+            )
         }
+        Spacer(Modifier.height(16.dp))
+        PageCard {
+            AboutRow("QuotesNova website") { openUrl(ctx, "https://www.quotesnova.com") }
+            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                AboutRow(label) { openUrl(ctx, url) }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            AboutRow("Send feedback", FEEDBACK_EMAIL) { sendFeedback(ctx) }
+        }
+        Spacer(Modifier.height(16.dp))
+        PageCard {
+            AboutRow(stringResource(R.string.version_label), version ?: "")
+        }
+        Text(
+            "\u00A9 2026 QuotesNova",
+            Modifier.fillMaxWidth().padding(vertical = 20.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp
+        )
     }
 }
 

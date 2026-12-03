@@ -88,9 +88,9 @@ import androidx.compose.ui.unit.sp
 // Link people get when they share the app (your APK download page or Play Store page). Leave "" to share text only.
 private const val APP_SHARE_URL = "https://github.com/giftkapokola/pulse/releases/latest/download/PulseMusic.apk"
 // Where "Send feedback" emails go.
-private const val FEEDBACK_EMAIL = "support@mail.quotesnova.com"
+const val FEEDBACK_EMAIL = "support@mail.quotesnova.com"
 // Social links. A row with an empty link is not shown. Fill the link in and it appears.
-private val SocialLinks = listOf(
+val SocialLinks = listOf(
     Triple("Boomplay profile", "https://www.boomplay.com/share/artist/EQJNtKfmb_Yzrgs386qgQ0ZM?share_platform=an&srList=ANDROID&srModel=COPYLINK&share_channel=copylink&share_content=artist", Icons.Filled.MusicNote),
     Triple("Audiomack profile", "", Icons.Filled.MusicNote),
     Triple("YouTube channel", "https://youtube.com/@quotesnova", Icons.Filled.PlayArrow),
@@ -111,7 +111,7 @@ private val QuotesNovaLinks = listOf(
     Triple("Help and support", "https://help.quotesnova.com", Icons.Filled.Info)
 )
 
-private fun openUrl(ctx: android.content.Context, url: String) {
+fun openUrl(ctx: android.content.Context, url: String) {
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
@@ -127,7 +127,7 @@ private fun shareApp(ctx: android.content.Context) {
     }
 }
 
-private fun sendFeedback(ctx: android.content.Context) {
+fun sendFeedback(ctx: android.content.Context) {
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     val body = "\n\n\n---\nPulse Music " + version + "\nAndroid " + android.os.Build.VERSION.RELEASE + ", " + android.os.Build.MODEL
     val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
