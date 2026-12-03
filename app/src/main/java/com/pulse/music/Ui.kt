@@ -131,6 +131,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -538,11 +539,30 @@ private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List
         stringResource(R.string.edit_song) to { SongFixHost.song = song },
         (if (vm.isFavorite(song)) "Remove from favorites" else "Add to favorites") to { vm.toggleFavorite(song) },
         "Song details" to { DetailsHost.song = song },
-        "Share" to { shareSong(ctx, song) }
+        "Share" to { shareSong(ctx, song) },
+        "Set as ringtone" to { setRingtone(ctx, song) }
     ) + extra
 }
 
 object DetailsHost { var song by mutableStateOf<Song?>(null) }
+
+/** Makes the song the phone's ringtone. Android asks once for permission to change system settings. */
+private fun setRingtone(ctx: Context, song: Song) {
+    try {
+        if (!android.provider.Settings.System.canWrite(ctx)) {
+            android.widget.Toast.makeText(ctx, "Allow Pulse Music to change system settings, then try again.", android.widget.Toast.LENGTH_LONG).show()
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        }
+        android.media.RingtoneManager.setActualDefaultRingtoneUri(ctx, android.media.RingtoneManager.TYPE_RINGTONE, song.uri)
+        android.widget.Toast.makeText(ctx, "Ringtone set: " + song.title, android.widget.Toast.LENGTH_SHORT).show()
+    } catch (t: Throwable) {
+        android.widget.Toast.makeText(ctx, "Could not set the ringtone.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
 
 /** Sends the audio file itself through the Android share sheet. */
 private fun shareSong(ctx: Context, song: Song) {
@@ -588,6 +608,7 @@ private fun menuIcon(index: Int) = when (index) {
     4 -> Icons.Filled.Favorite
     5 -> Icons.Filled.Info
     6 -> Icons.Filled.Share
+    7 -> Icons.Filled.Notifications
     else -> Icons.Filled.Delete
 }
 
@@ -1154,6 +1175,14 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    val quoteCtx = LocalContext.current
+    var quoteLine by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (QuoteSettings.showOnPlayer(quoteCtx)) {
+            val q = cachedQuote()
+            if (q != null) quoteLine = "\u201C" + q.text + "\u201D \u2014 " + q.author
+        }
+    }
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -1229,6 +1258,12 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
                 Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = Color.White.copy(alpha = .72f), textAlign = TextAlign.Center)
+                if (quoteLine.isNotEmpty()) {
+                    Text(quoteLine, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                        color = Color.White.copy(alpha = .6f), textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     val fav = vm.currentSong()?.let { vm.isFavorite(it) } == true

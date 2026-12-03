@@ -52,6 +52,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Language
@@ -90,6 +99,18 @@ private val SocialLinks = listOf(
     Triple("TikTok", "https://www.tiktok.com/@quotesnovas", Icons.Filled.MusicNote)
 )
 
+// Pages of the QuotesNova website shown on Me > QuotesNova website. Change a link here if a page moves.
+private val QuotesNovaLinks = listOf(
+    Triple("Explore quotes", "https://www.quotesnova.com/explore", Icons.Filled.Language),
+    Triple("Submit a quote", "https://www.quotesnova.com/submit", Icons.Filled.Add),
+    Triple("Saved quotes", "https://www.quotesnova.com/saved", Icons.Filled.Star),
+    Triple("Notifications", "https://www.quotesnova.com/notifications", Icons.Filled.Notifications),
+    Triple("Books", "https://www.quotesnova.com/books", Icons.Filled.Language),
+    Triple("Community", "https://community.quotesnova.com", Icons.Filled.Language),
+    Triple("QuotesNova Plus", "https://plus.quotesnova.com", Icons.Filled.Star),
+    Triple("Help and support", "https://help.quotesnova.com", Icons.Filled.Info)
+)
+
 private fun openUrl(ctx: android.content.Context, url: String) {
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -119,6 +140,31 @@ private fun sendFeedback(ctx: android.content.Context) {
     }
 }
 
+private const val UPDATE_API = "https://api.github.com/repos/giftkapokola/pulse/releases/latest"
+
+/** The build number of the installed app (versionName is 1.0.<build>). */
+private fun currentBuild(ctx: android.content.Context): Int {
+    val v = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { null }
+    return v?.substringAfterLast('.')?.toIntOrNull() ?: 0
+}
+
+/** The newest build number published in the downloads repo, or null if it could not be read. */
+private suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
+    val conn = URL(UPDATE_API).openConnection() as HttpURLConnection
+    try {
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        if (conn.responseCode !in 200..299) return@withContext null
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        JSONObject(body).optString("tag_name").trimStart('v', 'V').substringAfterLast('.').toIntOrNull()
+    } catch (e: Exception) {
+        null
+    } finally {
+        conn.disconnect()
+    }
+}
+
 private fun playingTime(ms: Long): String {
     val totalMin = ms / 60000
     val h = totalMin / 60
@@ -142,6 +188,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         8 -> MinDurationPage(vm) { page = 0 }
         9 -> BackupPage(vm) { page = 0 }
         10 -> StatsPage(vm) { page = 0 }
+        11 -> QuotesPage { page = 0 }
+        12 -> QuotesNovaSitePage { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -150,6 +198,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
 private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
     val ctx = LocalContext.current
     val (wash, fade) = headerBrushes(vm.style)
+    val scope = rememberCoroutineScope()
+    var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // gradient top: back, avatar, name
@@ -206,6 +256,8 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
             MenuRow("Listening stats", Icons.Filled.Star) { openPage(10) }
             MenuRow("Backup and restore", Icons.Filled.Build) { openPage(9) }
+            MenuRow("Quotes", Icons.Filled.Notifications) { openPage(11) }
+            MenuRow("QuotesNova website", Icons.Filled.Language) { openPage(12) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
@@ -215,9 +267,41 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             }
             MenuRow("Share the app", Icons.Filled.Share) { shareApp(ctx) }
             MenuRow("Send feedback", Icons.Filled.Email) { sendFeedback(ctx) }
+            MenuRow("Check for updates", Icons.Filled.Refresh) {
+                upd = 1
+                scope.launch {
+                    val latest = latestBuild()
+                    upd = when {
+                        latest == null -> 4
+                        latest > currentBuild(ctx) -> 3
+                        else -> 2
+                    }
+                }
+            }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
+        if (upd != 0) {
+            AlertDialog(
+                onDismissRequest = { upd = 0 },
+                title = { Text("Updates") },
+                text = {
+                    Text(
+                        when (upd) {
+                            1 -> "Checking..."
+                            2 -> "You have the latest version."
+                            3 -> "A new version of Pulse Music is available."
+                            else -> "Could not check. Check your internet connection."
+                        }
+                    )
+                },
+                confirmButton = {
+                    if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text("Download") }
+                    else TextButton(onClick = { upd = 0 }) { Text("OK") }
+                },
+                dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text("Later") } }
+            )
+        }
     }
 
 }
@@ -244,6 +328,98 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Text(label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
+private fun QuotesNovaSitePage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("QuotesNova", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                "These open quotesnova.com in your browser.",
+                Modifier.padding(horizontal = 4.dp, vertical = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f)
+            )
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)) {
+                QuotesNovaLinks.forEach { (label, url, icon) -> MenuRow(label, icon) { openUrl(ctx, url) } }
+            }
+            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun QuotesPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var notify by remember { mutableStateOf(QuoteSettings.notifyEnabled(ctx)) }
+    var hour by remember { mutableIntStateOf(QuoteSettings.hour(ctx)) }
+    var minute by remember { mutableIntStateOf(QuoteSettings.minute(ctx)) }
+    var onPlayer by remember { mutableStateOf(QuoteSettings.showOnPlayer(ctx)) }
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Quotes", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Daily quote notification", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text("The quote of the day from QuotesNova, at the time you choose.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                }
+                Switch(
+                    checked = notify,
+                    onCheckedChange = {
+                        notify = it
+                        QuoteSettings.setNotify(ctx, it)
+                        QuoteReminder.schedule(ctx)
+                        if (it && android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C1C))
+                    .clickable {
+                        android.app.TimePickerDialog(ctx, { _, h, m ->
+                            hour = h; minute = m
+                            QuoteSettings.setTime(ctx, h, m)
+                            QuoteReminder.schedule(ctx)
+                        }, hour, minute, true).show()
+                    }
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Time", Modifier.weight(1f), fontSize = 17.sp, color = Color.White)
+                Text(String.format("%02d:%02d", hour, minute), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Quote on the player screen", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text("Shows today's quote under the song name.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                }
+                Switch(
+                    checked = onPlayer,
+                    onCheckedChange = { onPlayer = it; QuoteSettings.setShowOnPlayer(ctx, it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Widget: press and hold an empty spot on your home screen, tap Widgets, and choose the Pulse Music quote widget.",
+                fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.6f)
+            )
+            Spacer(Modifier.navigationBarsPadding())
+        }
     }
 }
 

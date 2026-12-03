@@ -40,7 +40,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private data class DailyQuote(val text: String, val author: String, val tag: String, val link: String)
+data class DailyQuote(val text: String, val author: String, val tag: String, val link: String)
 
 private const val SITE = "https://www.quotesnova.com"
 
@@ -54,7 +54,7 @@ private fun quoteLink(q: JSONObject): String {
     return if (slug.isNotBlank()) "$SITE/quote/$slug" else SITE
 }
 
-private suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
+suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
     val conn = URL("https://www.quotesnova.com/api/qotd").openConnection() as HttpURLConnection
     try {
         conn.connectTimeout = 10000
@@ -74,6 +74,21 @@ private suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.
     } finally {
         conn.disconnect()
     }
+}
+
+private object QuoteCache {
+    var day = ""
+    var quote: DailyQuote? = null
+}
+
+/** Today's quote, fetched once per day and kept in memory (used by the player screen). */
+suspend fun cachedQuote(): DailyQuote? {
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    val have = QuoteCache.quote
+    if (QuoteCache.day == today && have != null) return have
+    val q = fetchQuoteOfTheDay()
+    if (q != null) { QuoteCache.day = today; QuoteCache.quote = q }
+    return q
 }
 
 /** Tab that shows the QuotesNova quote of the day. */
