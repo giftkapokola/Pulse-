@@ -37,7 +37,7 @@ jobs:
         run: |
           DIR="${{ steps.proj.outputs.dir }}"
           DEST="$DIR/app/src/main/java/com/pulse/music"
-          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt Theme.kt Themes.kt Splash.kt QuotesNova.kt QuoteExtras.kt; do
+          for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt Theme.kt Themes.kt Splash.kt QuotesNova.kt QuoteExtras.kt Features.kt; do
             SRC="$(find . -name "$f" -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DEST/*" | head -1)"
             if [ -n "$SRC" ]; then
               cp -v "$SRC" "$DEST/$f"
@@ -88,6 +88,12 @@ jobs:
               <solid android:color="#F2202020" />
               <corners android:radius="22dp" />
           </shape>
+          EOF
+          cat > "$RES/xml/file_paths.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="share" path="share/" />
+          </paths>
           EOF
           cat > "$RES/xml/quote_widget_info.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
