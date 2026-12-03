@@ -55,7 +55,11 @@ private fun quoteLink(q: JSONObject): String {
     return if (slug.isNotBlank()) "$SITE/quote/$slug" else SITE
 }
 
+/** Why the last quote request failed (shown under the error message so a problem can be diagnosed). */
+@Volatile var lastQuoteError: String = ""
+
 suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
+    lastQuoteError = ""
     var conn: HttpURLConnection? = null
     try {
         val c = URL("https://www.quotesnova.com/api/qotd").openConnection() as HttpURLConnection
@@ -66,9 +70,11 @@ suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
         c.setRequestProperty("User-Agent", "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )")
         c.setRequestProperty("Accept-Language", "en")
         c.instanceFollowRedirects = true
-        if (c.responseCode !in 200..299) return@withContext null
+        val code = c.responseCode
+        if (code !in 200..299) { lastQuoteError = "The site answered HTTP $code"; return@withContext null }
         val body = c.inputStream.bufferedReader().use { it.readText() }
-        val q = JSONObject(body).optJSONObject("quote") ?: return@withContext null
+        val q = JSONObject(body).optJSONObject("quote")
+        if (q == null) { lastQuoteError = "No quote in the reply: " + body.take(120); return@withContext null }
         DailyQuote(
             text = q.optString("text"),
             author = q.optString("author"),
@@ -76,6 +82,7 @@ suspend fun fetchQuoteOfTheDay(): DailyQuote? = withContext(Dispatchers.IO) {
             link = quoteLink(q)
         )
     } catch (e: Exception) {
+        lastQuoteError = e.javaClass.simpleName + ": " + (e.message ?: "").take(120)
         null
     } finally {
         try { conn?.disconnect() } catch (e: Exception) { }
@@ -125,10 +132,16 @@ fun QuotesNovaTab() {
         val q = quote
         when {
             loading -> Text("Loading…", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
-            failed || q == null -> Text(
-                "Couldn't load today's quote. Check your connection and try again.",
-                color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp, textAlign = TextAlign.Center
-            )
+            failed || q == null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Couldn't load today's quote. Check your connection and try again.",
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp, textAlign = TextAlign.Center
+                )
+                if (lastQuoteError.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(lastQuoteError, color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
+            }
             else -> {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(24.dp),
