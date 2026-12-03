@@ -125,7 +125,15 @@ object TagFile {
         input.use { i -> orig.outputStream().use { o -> i.copyTo(o) } }
         orig.copyTo(work, overwrite = true)
 
-        TagOptionSingleton.getInstance().isAndroid = true
+        // The library keeps this flag private in some builds, so set it by reflection (setter first, then the field).
+        try {
+            val opts = TagOptionSingleton.getInstance()
+            try {
+                opts.javaClass.getMethod("setAndroid", Boolean::class.javaPrimitiveType).invoke(opts, true)
+            } catch (e: Throwable) {
+                opts.javaClass.getDeclaredField("isAndroid").apply { isAccessible = true }.setBoolean(opts, true)
+            }
+        } catch (e: Throwable) { /* flag not present in this build: nothing to set */ }
         val af = AudioFileIO.read(work)
         val tag = af.tagOrCreateAndSetDefault
         fun put(key: FieldKey, v: String) {
@@ -139,7 +147,12 @@ object TagFile {
         put(FieldKey.YEAR, t.year)
         put(FieldKey.TRACK, t.track)
         if (cover != null) {
-            val art = ArtworkFactory.createArtworkFromFile(cover)
+            // getNew() exists in both the desktop and the Android build of the library (createArtworkFromFile does not)
+            val bytes = cover.readBytes()
+            val art = ArtworkFactory.getNew()
+            art.binaryData = bytes
+            art.mimeType = if (bytes.size > 3 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()) "image/png" else "image/jpeg"
+            art.pictureType = 3
             try { tag.deleteArtworkField() } catch (e: Throwable) { }
             tag.setField(art)
         }
