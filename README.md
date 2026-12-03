@@ -46,3 +46,11 @@ Each build uses the run number as `versionCode`, so newer builds always count as
 This revision refreshes the Pulse Music interface with a black-and-pink visual system, a multi-colour gradient library/profile header, a compact artwork mini-player, and expanded Me/preferences screens. It keeps the existing Media3 playback service, local MediaStore library, playlists, queue, sleep timer, and Android equalizer integration.
 
 The Playback Settings and Language pages are honest about current support: background playback is already provided by the playback service; English is the currently available interface language; crossfade and volume normalization are not presented as working controls because they are not implemented by the current audio engine. Equalizer bands and device presets are exposed only when Android provides an equalizer for the active audio session.
+
+## Fonts
+Me > Font lets people pick the app font (Inter, Poppins, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief, or the phone's own
+sans-serif / serif / monospace / handwriting). It applies instantly and is remembered. Font files are in `app/src/main/res/font`; the list is in `Fonts.kt`.
+Licenses: Inter, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief and Poppins are all SIL Open Font License 1.1 (copies in `licenses/`).
+
+## Dark theme
+Me > Dark theme: AMOLED black (default), Dark (soft grey) or Midnight blue. Applies instantly and is remembered. Looks are defined in `Appearance.kt`.
