@@ -30,7 +30,7 @@ private fun Typography.withFont(f: FontFamily) = copy(
     labelSmall = labelSmall.copy(fontFamily = f)
 )
 
-private val PulseScheme = darkColorScheme(
+private fun pulseScheme(l: DarkLook) = darkColorScheme(
     primary = PulsePink,
     onPrimary = Color.White,
     primaryContainer = Color(0xFF5A1033),
@@ -38,24 +38,24 @@ private val PulseScheme = darkColorScheme(
     secondary = Color(0xFFB0B0B0),
     secondaryContainer = Color(0xFF222222),
     onSecondaryContainer = Color(0xFFBBBBBB),
-    background = Color.Black,
+    background = l.bg,
     onBackground = Color.White,
-    surface = Color.Black,
+    surface = l.bg,
     onSurface = Color.White,
     surfaceVariant = Color(0xFF1E1E1E),
     onSurfaceVariant = Color(0xFF9A9A9A),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF121212),
-    surfaceContainer = Color(0xFF1A1A1A),
-    surfaceContainerHigh = Color(0xFF222222),
-    surfaceContainerHighest = Color(0xFF2A2A2A),
+    surfaceContainerLowest = l.bg,
+    surfaceContainerLow = l.card,
+    surfaceContainer = l.container,
+    surfaceContainerHigh = l.containerHigh,
+    surfaceContainerHighest = l.cardAlt,
     outline = Color(0xFF555555)
 )
 
 @Composable
 fun PulseTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = PulseScheme,
+        colorScheme = pulseScheme(ThemeMode.look),
         typography = Typography().withFont(FontStore.family),
         content = content
     )
@@ -81,7 +81,7 @@ val HeaderStyles: List<HeaderStyle> get() = BuiltInStyles + ThemeStore.online + 
 fun headerBrushes(style: Int): Pair<Brush, Brush> {
     val s = HeaderStyles[style.coerceIn(0, HeaderStyles.lastIndex)]
     return Brush.linearGradient(s.colors) to Brush.verticalGradient(
-        0f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black
+        0f to Color.Transparent, 0.45f to Color.Transparent, 1f to AppBg
     )
 }
 

@@ -280,7 +280,7 @@ fun RuleEditorScreen(vm: PlayerVM, start: RulePlaylist, oldName: String?, onClos
     val draft = RulePlaylist(name.trim(), matchAll, rules.toList(), sort, limit)
     val preview = remember(draft, vm.songs, vm.playCounts, vm.favorites, vm.lyricKeys, GenreCache.list) { SmartRules.songs(vm, draft).size }
 
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(if (oldName == null) "New rule playlist" else "Edit rule playlist", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)

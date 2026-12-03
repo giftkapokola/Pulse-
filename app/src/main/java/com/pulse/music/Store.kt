@@ -76,6 +76,9 @@ class Prefs(ctx: Context) {
     var lyricsScale: Float
         get() = sp.getFloat("lyrics_scale", 1f)
         set(v) { sp.edit().putFloat("lyrics_scale", v).apply() }
+    var themeId: String
+        get() = sp.getString("theme_id", "amoled") ?: "amoled"
+        set(v) { sp.edit().putString("theme_id", v).apply() }
     var fontId: String
         get() = sp.getString("font_id", "inter") ?: "inter"
         set(v) { sp.edit().putString("font_id", v).apply() }

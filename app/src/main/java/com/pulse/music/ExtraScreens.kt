@@ -67,7 +67,7 @@ fun applyNavBar(view: View, hide: Boolean) {
 @Composable
 internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val (wash, fade) = headerBrushes(vm.style)
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().background(AppBg)) {
         Row(
             Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -90,7 +90,7 @@ internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content:
 @Composable
 internal fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 18.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCard).padding(horizontal = 18.dp, vertical = 8.dp),
         content = content
     )
 }
@@ -578,7 +578,7 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
                 Text(stringResource(R.string.builtin), color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                 presets.forEachIndexed { i, name ->
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(AppCard).padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Filled.Equalizer, null, tint = Color.LightGray, modifier = Modifier.size(26.dp))
@@ -596,7 +596,7 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
             }
             vm.customPresets.forEach { (name, lv) ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 14.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(AppCard).padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.Equalizer, null, tint = PulsePink, modifier = Modifier.size(26.dp))

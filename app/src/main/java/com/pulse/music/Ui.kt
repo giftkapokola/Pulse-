@@ -392,7 +392,7 @@ fun Shell(vm: PlayerVM) {
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = Color.Black,
+            containerColor = AppBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 Column(Modifier.navigationBarsPadding()) {
@@ -516,12 +516,12 @@ fun Shell(vm: PlayerVM) {
         }
 
         RuleEditorHost.open?.let { draft ->
-            Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Surface(Modifier.fillMaxSize(), color = AppBg) {
                 RuleEditorScreen(vm, draft, RuleEditorHost.oldName) { RuleEditorHost.close() }
             }
         }
         if (FixSongsHost.open) {
-            Surface(Modifier.fillMaxSize(), color = Color.Black) { FixSongsScreen(vm) { FixSongsHost.open = false } }
+            Surface(Modifier.fillMaxSize(), color = AppBg) { FixSongsScreen(vm) { FixSongsHost.open = false } }
         }
     }
 
@@ -582,7 +582,7 @@ fun SelectionBar(vm: PlayerVM, visible: List<Song>) {
     }
     BackHandler(enabled = SelectionHost.active) { SelectionHost.clear() }
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF202020)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().background(AppCardAlt).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = { SelectionHost.clear() }) { Icon(Icons.Filled.Close, "Cancel", tint = Color.White) }
@@ -732,7 +732,7 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
         ModalBottomSheet(
             onDismissRequest = { open = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF202020),
+            containerColor = AppCardAlt,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -786,7 +786,7 @@ private fun SortSheet(by: Int, asc: Boolean, onBy: (Int) -> Unit, onAsc: (Boolea
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF202020),
+        containerColor = AppCardAlt,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -813,11 +813,11 @@ private fun SearchScreen(
     val fm = LocalFocusManager.current
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(24.dp)) }
             Box(
-                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(horizontal = 16.dp),
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(AppCard).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, maxLines = 1)
@@ -1395,7 +1395,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
 
-    Surface(Modifier.fillMaxSize(), color = Color.Black) {
+    Surface(Modifier.fillMaxSize(), color = AppBg) {
         Box(Modifier.fillMaxSize()) {
             // Full-screen artwork backdrop inspired by the reference player.
             Art(rememberBigArt(vm), Modifier.fillMaxSize(), 0.dp)
@@ -1502,14 +1502,14 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     if (showQueue) QueueDialog(vm) { showQueue = false }
     if (showSleep) {
         BackHandler { showSleep = false }
-        Surface(Modifier.fillMaxSize(), color = Color.Black) { SleepTimerPage(vm, vm.sleepActive(now)) { showSleep = false } }
+        Surface(Modifier.fillMaxSize(), color = AppBg) { SleepTimerPage(vm, vm.sleepActive(now)) { showSleep = false } }
     }
     if (showLyrics) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black) { LyricsPage(vm) { showLyrics = false } }
+        Surface(Modifier.fillMaxSize(), color = AppBg) { LyricsPage(vm) { showLyrics = false } }
     }
     if (showEq) {
         BackHandler { showEq = false }
-        Surface(Modifier.fillMaxSize(), color = Color.Black) { EqualizerPage(vm) { showEq = false } }
+        Surface(Modifier.fillMaxSize(), color = AppBg) { EqualizerPage(vm) { showEq = false } }
     }
 }
 

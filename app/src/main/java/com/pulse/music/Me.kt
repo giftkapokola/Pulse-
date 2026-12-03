@@ -195,6 +195,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         13 -> FollowPage { page = 0 }
         14 -> ReplayPage(vm) { page = 0 }
         15 -> FontPage(vm) { page = 0 }
+        16 -> AppearancePage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -277,6 +278,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         SectionTitle("App")
         MenuCard {
             MenuRow(stringResource(R.string.language), Icons.Filled.Language) { openPage(4) }
+            MenuRow("Dark theme", Icons.Filled.Bedtime) { openPage(16) }
             MenuRow("Font", Icons.Filled.Checkroom) { openPage(15) }
             MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
@@ -357,7 +359,7 @@ private fun SectionTitle(text: String) {
 private fun MenuCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1C1C1C)).padding(vertical = 6.dp),
+            .background(AppCard).padding(vertical = 6.dp),
         content = content
     )
 }
@@ -365,7 +367,7 @@ private fun MenuCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun FollowPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Follow us", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -385,7 +387,7 @@ private fun FollowPage(onBack: () -> Unit) {
 @Composable
 private fun QuotesNovaSitePage(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("QuotesNova", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -396,7 +398,7 @@ private fun QuotesNovaSitePage(onBack: () -> Unit) {
                 Modifier.padding(horizontal = 4.dp, vertical = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f)
             )
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCard).padding(vertical = 6.dp)) {
                 QuotesNovaLinks.forEach { (label, url, icon) -> MenuRow(label, icon) { openUrl(ctx, url) } }
             }
             Spacer(Modifier.height(24.dp))
@@ -415,7 +417,7 @@ private fun QuotesPage(onBack: () -> Unit) {
     val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Quotes", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -438,7 +440,7 @@ private fun QuotesPage(onBack: () -> Unit) {
                 )
             }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C1C))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AppCard)
                     .clickable {
                         android.app.TimePickerDialog(ctx, { _, h, m ->
                             hour = h; minute = m
@@ -480,7 +482,7 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
     var themeMsg by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     if (creating) CreateThemeDialog(vm) { creating = false }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(stringResource(R.string.personalization), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -562,7 +564,7 @@ private fun ScanPage(vm: PlayerVM, onBack: () -> Unit) {
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refresh(); started = true }
     val scanning = !started || vm.loading
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(stringResource(R.string.scan_songs), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -590,7 +592,7 @@ private fun ScanPage(vm: PlayerVM, onBack: () -> Unit) {
 @Composable
 private fun MinDurationPage(vm: PlayerVM, onBack: () -> Unit) {
     fun label(sec: Int) = if (sec < 60) "$sec seconds" else if (sec % 60 == 0) "${sec / 60} min" else "${sec / 60} min ${sec % 60} s"
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Hide short songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -646,7 +648,7 @@ private fun BackupPage(vm: PlayerVM, onBack: () -> Unit) {
             } catch (t: Throwable) { "Could not read the file." }
         }
     }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Backup and restore", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -676,13 +678,13 @@ private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
     val topArtists = vm.songs.filter { (vm.playCounts[it.key] ?: 0) > 0 }
         .groupBy { it.artist }.map { (a, l) -> a to l.sumOf { vm.playCounts[it.key] ?: 0 } }
         .sortedByDescending { it.second }.take(5)
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Listening stats", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(18.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCard).padding(18.dp)) {
                 Text("Last 7 days", fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f))
                 Text(playingTime(weekTotal), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
                 Spacer(Modifier.height(14.dp))

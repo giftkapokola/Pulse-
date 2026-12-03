@@ -144,7 +144,7 @@ fun QuotesNovaTab() {
             }
             else -> {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1C)).padding(24.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCard).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("\u201C", color = Color(0xFFA452F6), fontSize = 56.sp, fontWeight = FontWeight.Bold)

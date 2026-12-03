@@ -312,7 +312,7 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
     ModalBottomSheet(
         onDismissRequest = { if (!busy) close() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF202020),
+        containerColor = AppCardAlt,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

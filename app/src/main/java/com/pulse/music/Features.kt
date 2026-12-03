@@ -183,7 +183,7 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
     val totalPlays = rows.sumOf { it.second }
     val totalMs = rows.sumOf { it.first.durationMs * it.second }
 
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("Pulse Replay", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -200,7 +200,7 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
                         Text(
                             label, fontSize = 14.sp, color = Color.White,
                             modifier = Modifier.clip(RoundedCornerShape(50))
-                                .background(if (i == sel) PulsePink else Color(0xFF1C1C1C))
+                                .background(if (i == sel) PulsePink else AppCard)
                                 .clickable { sel = i }.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
@@ -266,7 +266,7 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
 
 @Composable
 private fun ReplayStat(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1C)).padding(16.dp)) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(AppCard).padding(16.dp)) {
         Text(label, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
         Spacer(Modifier.height(4.dp))
         Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = PulsePink)
