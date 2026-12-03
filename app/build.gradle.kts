@@ -56,6 +56,8 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
         }
     }
 }
@@ -78,4 +80,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("io.coil-kt:coil-compose:2.6.0")
+    // writes tags (title, artist, cover...) into the music files
+    implementation("com.github.AdrienPoupa:jaudiotagger:2.2.3")
 }
