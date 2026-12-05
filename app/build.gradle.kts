@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.pulse.music"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pulse.music"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         // every GitHub build gets a higher number, so a new APK installs over the old one
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
