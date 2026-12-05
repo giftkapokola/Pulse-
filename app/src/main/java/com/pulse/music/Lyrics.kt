@@ -189,13 +189,27 @@ class LyricsStore(ctx: Context) {
     }
 }
 
-/** Looks up lyrics for songs by itself in the background (while Auto-fix is on) so lists can show the Lyric badge. */
+/**
+ * Downloads the lyrics of the whole library in the background, so they are ready before a song is ever played
+ * and lists can show the Lyric badge. It has its own switch (Settings), no 200-song limit, and songs with no
+ * lyrics found are tried again after two weeks.
+ */
 object AutoLyrics {
     private const val SP = "pulse_auto_lyrics"
-    private const val MAX_PER_RUN = 200
+    private const val MISS_RETRY_MS = 14L * 24 * 60 * 60 * 1000
 
     // keys forgotten while a run is going, so that run does not write them back
     private val forgotten: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Shown in Settings while the download runs. Empty = idle. */
+    var status by mutableStateOf("")
+        private set
+
+    fun enabled(ctx: Context) = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("on", true)
+    fun setEnabled(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
+        if (!on) status = ""
+    }
 
     /** Call after a song was fixed: its lyrics get looked up again with the new name. */
     fun forget(ctx: Context, key: String) {
@@ -206,30 +220,76 @@ object AutoLyrics {
     }
 
     suspend fun run(ctx: Context, songs: List<Song>, onFound: (String) -> Unit) {
-        if (!AutoFix.enabled(ctx)) return
+        if (!enabled(ctx)) { status = ""; return }
         val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - sp.getLong("reset_at", 0L) > MISS_RETRY_MS) {
+            sp.edit().remove("tried").putLong("reset_at", now).apply() // songs with no match get another chance
+        }
         val tried = HashSet(sp.getStringSet("tried", emptySet()) ?: emptySet())
         val store = LyricsStore(ctx)
         val todo = withContext(Dispatchers.IO) {
             songs.filter { !it.title.startsWith("Unknown title", true) && it.key !in tried && !store.hasLyrics(it.key) }
-        }.take(MAX_PER_RUN)
-        for (s in todo) {
-            if (!AutoFix.enabled(ctx)) return
+        }
+        if (todo.isEmpty()) { status = ""; return }
+        var done = 0
+        try {
+            for (s in todo) {
+                if (!enabled(ctx)) return
+                status = "Downloading lyrics " + (done + 1) + " / " + todo.size
+                val r = try {
+                    withContext(Dispatchers.IO) { LrcLib.fetch(s.title, s.artist, s.album, s.durationMs / 1000) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    return // offline or blocked: try again next launch
+                }
+                if (r != null) {
+                    withContext(Dispatchers.IO) { store.save(s.key, r) }
+                    if (r.synced.isNotEmpty() || r.plain.isNotBlank()) onFound(s.key)
+                }
+                tried.add(s.key)
+                done++
+                if (forgotten.isNotEmpty()) { tried.removeAll(forgotten); forgotten.clear() }
+                if (done % 20 == 0) sp.edit().putStringSet("tried", HashSet(tried)).apply()
+                delay(400)
+            }
+        } finally {
+            sp.edit().putStringSet("tried", HashSet(tried)).apply()
+            status = ""
+        }
+    }
+}
+
+/**
+ * Looks up the lyrics of the song that is playing (and the next two) as soon as it starts, so they are
+ * already saved on the phone when you open the player. Before, nothing was looked up until the player screen opened.
+ */
+object LyricsPrefetch {
+    private val inFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    suspend fun ensure(ctx: Context, s: Song, onFound: (String) -> Unit) {
+        if (!inFlight.add(s.key)) return
+        try {
+            val store = LyricsStore(ctx)
+            val have = withContext(Dispatchers.IO) { store.load(s.key) }
+            if (have != null) {
+                if (have.synced.isNotEmpty() || have.plain.isNotBlank()) onFound(s.key)
+                return
+            }
             val r = try {
                 withContext(Dispatchers.IO) { LrcLib.fetch(s.title, s.artist, s.album, s.durationMs / 1000) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                return // offline or blocked: try again next launch
+                null // offline: the player tries again when it opens
             }
             if (r != null) {
                 withContext(Dispatchers.IO) { store.save(s.key, r) }
                 if (r.synced.isNotEmpty() || r.plain.isNotBlank()) onFound(s.key)
             }
-            tried.add(s.key)
-            if (forgotten.isNotEmpty()) { tried.removeAll(forgotten); forgotten.clear() }
-            sp.edit().putStringSet("tried", HashSet(tried)).apply()
-            delay(500)
+        } finally {
+            inFlight.remove(s.key)
         }
     }
 }

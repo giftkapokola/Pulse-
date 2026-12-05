@@ -82,6 +82,15 @@ class Prefs(ctx: Context) {
     var fontId: String
         get() = sp.getString("font_id", "inter") ?: "inter"
         set(v) { sp.edit().putString("font_id", v).apply() }
+    var playerStyle: String
+        get() = sp.getString("player_style", "cover") ?: "cover"
+        set(v) { sp.edit().putString("player_style", v).apply() }
+    var waveform: Boolean
+        get() = sp.getBoolean("waveform", false)
+        set(v) { sp.edit().putBoolean("waveform", v).apply() }
+    var widgetStyle: Int
+        get() = sp.getInt("widget_style", 0)
+        set(v) { sp.edit().putInt("widget_style", v).apply() }
     var playedMs: Long
         get() = sp.getLong("played_ms", 0L)
         set(v) { sp.edit().putLong("played_ms", v).apply() }

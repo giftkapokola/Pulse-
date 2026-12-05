@@ -558,6 +558,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun setupEq(sessionId: Int) {
         fxSession = sessionId
+        FxSession.id = if (sessionId == C.AUDIO_SESSION_ID_UNSET) 0 else sessionId
         setupFx()
         try { eq?.release() } catch (t: Throwable) { /* ignore */ }
         eq = null

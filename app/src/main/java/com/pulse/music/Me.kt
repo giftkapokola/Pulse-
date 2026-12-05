@@ -182,7 +182,7 @@ private fun backTarget(page: Int) = if (page in SETTINGS_SUBPAGES) 19 else 0
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 0 = Me, 1 = playback, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs,
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
-    // 18 = account, 19 = settings
+    // 18 = account, 19 = settings, 20 = personalization
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = backTarget(page) }
     when (page) {
@@ -204,7 +204,8 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         16 -> AppearancePage(vm) { page = backTarget(16) }
         17 -> DrivePage(vm) { page = backTarget(17) }
         18 -> AccountPage(vm, onBackup = { page = 9 }) { page = 0 }
-        19 -> SettingsHubPage(onOpen = { page = it }) { page = 0 }
+        19 -> SettingsHubPage(vm, onOpen = { page = it }) { page = 0 }
+        20 -> PersonalizationPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -272,6 +273,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
 
         // one short menu: everything else lives under Settings
         MenuCard {
+            MenuRow("Personalization", Icons.Filled.Checkroom) { openPage(20) }
             MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
             MenuRow("Backup and restore", Icons.Filled.Refresh) { openPage(9) }
@@ -286,7 +288,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
 
 /** All the less-used options, grouped, so the Me screen can stay short. */
 @Composable
-private fun SettingsHubPage(onOpen: (Int) -> Unit, onBack: () -> Unit) {
+private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
@@ -302,6 +304,7 @@ private fun SettingsHubPage(onOpen: (Int) -> Unit, onBack: () -> Unit) {
                 MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { onOpen(1) }
                 MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
                 MenuRow("Hide short songs", Icons.Filled.Timer) { onOpen(8) }
+                LyricsDownloadRow(vm)
                 MenuRow("Google Drive (optional)", Icons.Filled.Language) { onOpen(17) }
             }
             SectionTitle("Your listening")
@@ -390,6 +393,33 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Text(label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+    }
+}
+
+/** Switch for downloading the lyrics of the whole library in the background. */
+@Composable
+private fun LyricsDownloadRow(vm: PlayerVM) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(AutoLyrics.enabled(ctx)) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Refresh, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Download lyrics for all songs", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Text(
+                if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
+                fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f)
+            )
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = { v ->
+                on = v
+                AutoLyrics.setEnabled(ctx, v)
+                if (v) vm.startLyricsDownload()
+            },
+            colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+        )
     }
 }
 

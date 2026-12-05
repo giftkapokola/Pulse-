@@ -37,7 +37,7 @@ class PulseWidget : AppWidgetProvider() {
                 val artist = sp.getString("artist", "") ?: ""
                 val playing = sp.getBoolean("playing", false)
 
-                val rv = RemoteViews(ctx.packageName, R.layout.widget_player)
+                val rv = RemoteViews(ctx.packageName, WidgetStyles.layout(ctx))
                 rv.setTextViewText(R.id.widget_title, title.ifEmpty { "Pulse Music" })
                 rv.setTextViewText(R.id.widget_artist, if (title.isEmpty()) "Tap to open" else artist)
                 rv.setImageViewResource(R.id.widget_play, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)

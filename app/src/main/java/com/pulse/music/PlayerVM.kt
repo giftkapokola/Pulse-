@@ -265,8 +265,34 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         }, ContextCompat.getMainExecutor(app))
     }
 
+    private var lyricsPrefetchId: String? = null
+
+    /** Starts looking up the lyrics of the playing song and the next two, without waiting for the player screen. */
+    private fun prefetchLyrics(c: MediaController) {
+        val app = getApplication<Application>()
+        val ids = ArrayList<String>()
+        val i = c.currentMediaItemIndex
+        for (k in 0..2) {
+            val idx = i + k
+            if (idx >= 0 && idx < c.mediaItemCount) ids.add(c.getMediaItemAt(idx).mediaId)
+        }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            for (id in ids) {
+                val s = id.toLongOrNull()?.let { byId[it] } ?: continue
+                LyricsPrefetch.ensure(app, s) { key -> markLyrics(key) }
+            }
+        }
+    }
+
     private fun sync(c: MediaController, rebuildQueue: Boolean) {
         current = c.currentMediaItem
+        val nowId = c.currentMediaItem?.mediaId
+        // only once per song, and only when the library already knows it (otherwise refresh() starts it)
+        if (nowId != null && nowId != lyricsPrefetchId && nowId.toLongOrNull()?.let { byId.containsKey(it) } == true) {
+            lyricsPrefetchId = nowId
+            prefetchLyrics(c)
+        }
         isPlaying = c.isPlaying
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
@@ -298,6 +324,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             lyricKeys = withLyrics
             byId = list.associateBy { it.id }
             byKey = list.associateBy { it.key }
+            controller?.let { c -> if (lyricsPrefetchId == null) { lyricsPrefetchId = c.currentMediaItem?.mediaId; prefetchLyrics(c) } }
             migratePlaylistKeys()
             songs = list
             albums = Library.albums(list)
@@ -305,6 +332,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
             loading = false
             loaded = true
             autoFixSongs()
+            startLyricsDownload()
         }
     }
 
@@ -327,6 +355,17 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 if (cur.artOverride.isNotEmpty()) return@run // you picked one meanwhile
                 fixSong(cur, cur.title, cur.artist, cur.album, art)
             }
+        }
+    }
+
+    private var lyricsAllJob: Job? = null
+
+    /** Downloads the lyrics of every song in the background. Runs on its own, not behind Auto-fix. */
+    fun startLyricsDownload() {
+        if (lyricsAllJob?.isActive == true) return
+        val app = getApplication<Application>()
+        if (!AutoLyrics.enabled(app) || songs.isEmpty()) return
+        lyricsAllJob = viewModelScope.launch {
             AutoLyrics.run(app, songs) { key -> markLyrics(key) }
         }
     }

@@ -67,6 +67,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -1422,11 +1424,15 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.55f else 0f, label = "lyricsDim")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
+    PersonalizeState.ensure(quoteCtx)
+    val pStyle = PersonalizeState.playerStyle
+    val bigArt = rememberBigArt(vm)
 
     Surface(Modifier.fillMaxSize(), color = AppBg) {
         Box(Modifier.fillMaxSize()) {
-            // Full-screen artwork backdrop inspired by the reference player.
-            Art(rememberBigArt(vm), Modifier.fillMaxSize(), 0.dp)
+            // Full-screen artwork backdrop inspired by the reference player. The other player styles blur it and show the cover on top.
+            if (pStyle == "cover") Art(bigArt, Modifier.fillMaxSize(), 0.dp)
+            else Art(bigArt, Modifier.fillMaxSize().blur(48.dp), 0.dp)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = .50f),
                 .22f to Color.Black.copy(alpha = .06f),
@@ -1434,10 +1440,14 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 .78f to Color.Black.copy(alpha = .62f),
                 1f to Color.Black.copy(alpha = .94f)
             )))
+            if (pStyle != "cover") Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f)))
             // darkens the cover a little while the full lyrics page is showing
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
             vm.coverColor?.let { cc ->
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(cc.copy(alpha = 0.55f), Color.Transparent, cc.copy(alpha = 0.50f)))))
+            }
+            if (PersonalizeState.waveform) {
+                WaveformOverlay(vm.isPlaying, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).alpha(0.55f))
             }
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
@@ -1456,6 +1466,10 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
                     if (page == 0) {
                         Box(Modifier.fillMaxSize()) {
+                            if (pStyle != "cover") {
+                                PlayerArtwork(pStyle, bigArt, vm.isPlaying, vm.coverColor,
+                                    Modifier.align(Alignment.TopCenter).fillMaxWidth(0.82f).padding(top = 8.dp))
+                            }
                             LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
                         }
                     } else {
