@@ -15,6 +15,8 @@ android {
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "1.0.$build"
+        // optional: set the AUDIUS_API_KEY secret on GitHub; empty still works (lower rate limits)
+        buildConfigField("String", "AUDIUS_API_KEY", "\"${System.getenv("AUDIUS_API_KEY") ?: ""}\"")
     }
 
     // Release signing: the workflow passes the key in through environment variables.
@@ -49,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
