@@ -54,17 +54,3 @@ Licenses: Inter, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief and Poppin
 
 ## Dark theme
 Me > Dark theme: AMOLED black (default), Dark (soft grey) or Midnight blue. Applies instantly and is remembered. Looks are defined in `Appearance.kt`.
-
-## Online music (Audius)
-The **Online** tab (last tab) shows trending tracks from Audius as soon as it opens, with genre chips and search (song, artist, album).
-Results show their source and duration, load page by page, and stream through the normal Pulse player. Nothing is downloaded.
-If the network fails, only this tab shows an error; local music is unaffected.
-- Code: `Online.kt` (provider client, store and screen). Only `Ui.kt` (tab list and pager) and `PlayerVM.kt` (`playOnline`) were changed.
-- API key: add a GitHub repo secret named `AUDIUS_API_KEY` with your free Audius **API Key** (api.audius.co/plans). The build injects it. Never use a bearer token or secret in the app.
-- Audius attribution ("Powered by Audius") is shown under the list.
-
-## YouTube discovery
-Online > YouTube shows popular music videos for the phone's country and searches YouTube music with the official YouTube Data API.
-Tapping a result opens it in YouTube (its app or the browser). Pulse never extracts audio, downloads, or plays YouTube in its own queue.
-- Code: `YouTube.kt`; the Audius/YouTube switch is in `Online.kt`.
-- Key: add a GitHub secret `YOUTUBE_API_KEY` (Google Cloud > YouTube Data API v3 > API key). Free quota is 10,000 units a day: popular costs 1 unit, each search costs 100 (about 100 searches a day for all users together).
