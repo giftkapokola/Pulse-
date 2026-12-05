@@ -61,7 +61,7 @@ object YouTubeKey {
     /** Read from the generated BuildConfig by name; empty if the YOUTUBE_API_KEY secret was not set. */
     val value: String = try {
         Class.forName("com.pulse.music.BuildConfig").getField("YOUTUBE_API_KEY").get(null) as? String ?: ""
-    } catch (t: Throwable) { "" }
+    } catch (t: Throwable) { "" }.trim()
 }
 
 data class YouTubeVideo(val id: String, val title: String, val channel: String, val thumb: String, val durationMs: Long)
@@ -78,9 +78,15 @@ object YouTubeClient {
             c.connectTimeout = 10_000
             c.readTimeout = 15_000
             val code = c.responseCode
-            if (code == 403) throw IOException("YouTube search is out of quota for today. Try again tomorrow.")
-            if (code == 400) throw IOException("YouTube rejected the request. Check the YouTube API key.")
-            if (code !in 200..299) throw IOException("YouTube answered with error $code.")
+            if (code !in 200..299) {
+                // Google explains the problem in the body: show it instead of guessing
+                val body = try { c.errorStream?.bufferedReader()?.use { it.readText() } ?: "" } catch (t: Throwable) { "" }
+                val err = try { JSONObject(body).optJSONObject("error") } catch (t: Throwable) { null }
+                val reason = err?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason") ?: ""
+                val msg = err?.optString("message") ?: ""
+                if (reason == "quotaExceeded" || reason == "dailyLimitExceeded") throw IOException("YouTube search is out of quota for today. Try again tomorrow.")
+                throw IOException("YouTube error $code" + (if (reason.isNotEmpty()) " ($reason)" else "") + (if (msg.isNotEmpty()) ": ${msg.take(160)}" else "."))
+            }
             return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         } finally {
             c.disconnect()
@@ -104,7 +110,10 @@ object YouTubeClient {
         var u = "$BASE/videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&maxResults=$PAGE&key=${enc(YouTubeKey.value)}"
         if (region.length == 2) u += "&regionCode=${enc(region)}"
         if (pageToken != null) u += "&pageToken=${enc(pageToken)}"
-        val o = get(u)
+        val o = try { get(u) } catch (e: IOException) {
+            // some countries have no popular chart: fall back to the worldwide one
+            if (region.length == 2 && !(e.message ?: "").contains("quota")) get(u.replace("&regionCode=${enc(region)}", "")) else throw e
+        }
         val arr = o.optJSONArray("items")
         val out = ArrayList<YouTubeVideo>()
         if (arr != null) for (i in 0 until arr.length()) {
