@@ -146,6 +146,10 @@
     <string name="fix_tag_album">Album</string>
     <string name="lyric_badge">Lyric</string>
     <string name="fix_none">No fixed songs yet. Auto-fix will correct songs with missing info, or use Edit on any song.</string>
+    <string name="quote_of_the_day">Quote of the day</string>
+    <string name="daily_quote_channel">Daily quote</string>
+    <string name="quote_loading">Loading...</string>
+    <string name="locate_current_song">Show current song</string>
 </resources>
 
                                                                                                                
