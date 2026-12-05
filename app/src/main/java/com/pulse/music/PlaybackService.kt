@@ -237,7 +237,17 @@ class PlaybackService : MediaLibraryService() {
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this)
             .setEnableAudioFloatOutput(true)
             .setEnableAudioTrackPlaybackParams(false)
+        // Google Drive songs are streamed over https; the sign-in token is added only for Google's API address.
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val baseFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
+        val dataFactory = androidx.media3.datasource.ResolvingDataSource.Factory(baseFactory) { spec ->
+            if (spec.uri.host == "www.googleapis.com") {
+                val t = DriveAuth.blocking(applicationContext)
+                if (t != null) spec.withAdditionalHeaders(mapOf("Authorization" to "Bearer $t")) else spec
+            } else spec
+        }
         player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataFactory))
             .setAudioAttributes(audioAttrs, fx("focus") == 0)
             .setHandleAudioBecomingNoisy(fx("noisy", 1) == 1)
             .setWakeMode(C.WAKE_MODE_LOCAL)

@@ -196,6 +196,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         14 -> ReplayPage(vm) { page = 0 }
         15 -> FontPage(vm) { page = 0 }
         16 -> AppearancePage(vm) { page = 0 }
+        17 -> DrivePage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -258,6 +259,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
             MenuRow("Backup and restore", Icons.Filled.Build) { openPage(9) }
+            MenuRow("Google Drive (optional)", Icons.Filled.Language) { openPage(17) }
         }
         SectionTitle("Your listening")
         MenuCard {

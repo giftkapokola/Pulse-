@@ -360,6 +360,15 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    /** Plays ready-made items (Google Drive songs stream from their https address). */
+    fun playItems(items: List<MediaItem>, index: Int) {
+        val c = controller ?: return
+        if (items.isEmpty()) return
+        c.setMediaItems(items, index.coerceIn(0, items.size - 1), 0L)
+        c.prepare()
+        c.play()
+    }
+
     /** A song opened from another app ("Open with"): plays it now, using the library entry if the phone knows the file. */
     private var pendingOpen: android.net.Uri? = null
     fun playExternal(uri: android.net.Uri) {
