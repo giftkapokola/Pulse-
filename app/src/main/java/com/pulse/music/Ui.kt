@@ -325,7 +325,7 @@ private class Detail(val kind: Int, val key: String) // 0 album (key = album id)
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 8 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 9 })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -433,7 +433,7 @@ fun Shell(vm: PlayerVM) {
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "Genres", "QuotesNova")).forEachIndexed { i, name ->
+                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "Genres", "QuotesNova", "Online")).forEachIndexed { i, name ->
                                 // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
                                 val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
                                 Column(
@@ -499,7 +499,8 @@ fun Shell(vm: PlayerVM) {
                                 4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }, { detailKind = 6; detailKey = it }) { detailKind = 2; detailKey = it }
                                 5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
                                 6 -> GenresTab(vm, q) { detailKind = 4; detailKey = it }
-                                else -> QuotesNovaTab()
+                                7 -> QuotesNovaTab()
+                                else -> OnlineTab(vm)
                             }
                         }
                     }
