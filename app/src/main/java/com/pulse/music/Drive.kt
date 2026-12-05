@@ -9,6 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -295,7 +298,7 @@ fun DrivePickerDialog(token: String, onPicked: (List<DriveFile>) -> Unit, onClos
 private fun mb(bytes: Long) = if (bytes <= 0) "" else String.format("%.1f MB", bytes / 1048576.0)
 
 @Composable
-fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
+fun DrivePage(vm: PlayerVM, onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sp = remember { ctx.applicationContext.getSharedPreferences("pulse_drive", Context.MODE_PRIVATE) }
@@ -389,7 +392,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
         )
     }
 
-    PageFrame(vm, "Google Drive", onBack) {
+    val body: @Composable ColumnScope.() -> Unit = {
         PageCard {
             Text(
                 "Optional. Connect your own Google account, then pick songs from your Drive to stream them in Pulse. " +
@@ -457,5 +460,13 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
                 }
             }
         }
+    }
+    if (onBack != null) {
+        PageFrame(vm, "Google Drive", onBack, body)
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            content = { body(); Spacer(Modifier.height(24.dp)) }
+        )
     }
 }

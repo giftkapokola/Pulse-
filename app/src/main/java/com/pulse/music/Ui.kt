@@ -113,6 +113,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -325,7 +329,7 @@ private class Detail(val kind: Int, val key: String) // 0 album (key = album id)
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 8 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 9 })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -341,6 +345,7 @@ fun Shell(vm: PlayerVM) {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showMe by rememberSaveable { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var pickSong by remember { mutableStateOf<Song?>(null) }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
@@ -397,6 +402,30 @@ fun Shell(vm: PlayerVM) {
             bottomBar = {
                 Column(Modifier.navigationBarsPadding()) {
                     if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
+                    if (!showMe && !searching && detail == null) {
+                        NavigationBar(containerColor = AppCard, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                            val navItems = listOf(
+                                Triple(0, stringResource(R.string.tab_for_you), Icons.Filled.Home),
+                                Triple(1, stringResource(R.string.tab_songs), Icons.Filled.MusicNote),
+                                Triple(2, stringResource(R.string.tab_albums), Icons.Filled.Album),
+                                Triple(3, stringResource(R.string.tab_artists), Icons.Filled.Person),
+                                Triple(8, "Cloud", Icons.Filled.Cloud)
+                            )
+                            navItems.forEach { (page, label, icon) ->
+                                NavigationBarItem(
+                                    selected = tab == page,
+                                    onClick = { detailKind = -1; tabScope.launch { pagerState.animateScrollToPage(page) } },
+                                    icon = { Icon(icon, label) },
+                                    label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Color.White, selectedTextColor = Color.White,
+                                        indicatorColor = PulsePink.copy(alpha = 0.35f),
+                                        unselectedIconColor = Color.White.copy(alpha = 0.6f), unselectedTextColor = Color.White.copy(alpha = 0.6f)
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
         ) { pad ->
@@ -428,31 +457,28 @@ fun Shell(vm: PlayerVM) {
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f)).padding(horizontal = 9.dp, vertical = 2.dp)
                                 )
                                 Spacer(Modifier.weight(1f))
+                                Box {
+                                    IconButton(onClick = { showMore = true }) { Icon(Icons.Filled.Apps, "More", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                                    DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                                        listOf(4 to stringResource(R.string.tab_playlists), 5 to "Folders", 6 to "Genres", 7 to "QuotesNova").forEach { (pg, name) ->
+                                            DropdownMenuItem(text = { Text(name) }, onClick = {
+                                                showMore = false
+                                                detailKind = -1
+                                                tabScope.launch { pagerState.animateScrollToPage(pg) }
+                                            })
+                                        }
+                                    }
+                                }
                                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp)) }
                                 IconButton(onClick = { showMe = true }) { Icon(Icons.Outlined.AccountCircle, "Me", tint = Color.White, modifier = Modifier.size(26.dp)) }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            (listOf(R.string.tab_for_you, R.string.tab_songs, R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists).map { stringResource(it) } + listOf("Folders", "Genres", "QuotesNova")).forEachIndexed { i, name ->
-                                // 1 = this tab is fully selected, 0 = far away; follows your finger while swiping
-                                val sel = 1f - abs(pagerState.currentPage + pagerState.currentPageOffsetFraction - i).coerceIn(0f, 1f)
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable {
-                                        detailKind = -1
-                                        tabScope.launch { pagerState.animateScrollToPage(i) }
-                                    }.padding(top = 4.dp, bottom = 6.dp)
-                                ) {
-                                    Text(
-                                        name, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                        color = lerp(Color.White.copy(alpha = 0.55f), Color.White, sel)
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                    Box(Modifier.width(22.dp).height(3.dp), contentAlignment = Alignment.Center) {
-                                        Box(Modifier.width((22f * sel).dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
-                                    }
-                                }
-                            }
+                        if (tab in 4..8) {
+                            Text(
+                                when (tab) { 4 -> stringResource(R.string.tab_playlists); 5 -> "Folders"; 6 -> "Genres"; 7 -> "QuotesNova"; else -> "Cloud" },
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
                         }
                         AnimatedVisibility(
                             visible = tab == 1 && vm.songs.isNotEmpty() && controlsShown,
@@ -482,7 +508,7 @@ fun Shell(vm: PlayerVM) {
                     }
                     if (!vm.loaded) {
                         Text(stringResource(R.string.loading_music), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (vm.songs.isEmpty()) {
+                    } else if (vm.songs.isEmpty() && tab != 8) {
                         Text(
                             stringResource(R.string.no_music),
                             Modifier.padding(24.dp),
@@ -499,7 +525,8 @@ fun Shell(vm: PlayerVM) {
                                 4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }, { detailKind = 6; detailKey = it }) { detailKind = 2; detailKey = it }
                                 5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
                                 6 -> GenresTab(vm, q) { detailKind = 4; detailKey = it }
-                                else -> QuotesNovaTab()
+                                7 -> QuotesNovaTab()
+                                else -> DrivePage(vm)
                             }
                         }
                     }
