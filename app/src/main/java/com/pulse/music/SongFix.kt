@@ -60,6 +60,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -259,7 +260,7 @@ object ITunes {
 
     private fun throttle() {
         synchronized(gate) {
-            val wait = 3100L - (System.currentTimeMillis() - lastCall)
+            val wait = 2000L - (System.currentTimeMillis() - lastCall)
             if (wait > 0) Thread.sleep(wait)
             lastCall = System.currentTimeMillis()
         }
@@ -508,66 +509,75 @@ object AutoFix {
             needsFix(s) && s.key !in done && (miss[s.key]?.let { now - it > MISS_RETRY_MS } ?: true)
         }
         if (todo.isEmpty()) { status = ""; return }
-        var paused = false
+        val lock = Any()
+        val cache = java.util.concurrent.ConcurrentHashMap<String, List<SongMatch>>()
+        val finished = java.util.concurrent.atomic.AtomicInteger(0)
+        val netFails = java.util.concurrent.atomic.AtomicInteger(0)
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val workers = kotlinx.coroutines.sync.Semaphore(4) // four songs are looked up at the same time
         try {
             coroutineScope {
-                var idx = 0
-                var fails = 0
-                while (idx < todo.size) {
-                    if (!enabled(ctx)) break
-                    val s = todo[idx]
-                    status = "Fixing songs: " + (idx + 1) + " / " + todo.size
-                    val tries = guesses(s)
-                    if (tries.isEmpty()) { done.add(s.key); saveChecked(ctx, done); idx++; continue }
-                    var m: SongMatch? = null
-                    var okSteps = 0
-                    attempts@ for ((ti, g) in tries.withIndex()) {
-                        // Deezer first (fast, wide catalogue), then MusicBrainz, then iTunes. The swapped guess only gets the looser searches.
-                        val steps = ArrayList<() -> List<SongMatch>>()
-                        if (ti == 0) steps.add { Deezer.search(g.second, g.first, false) }
-                        steps.add { Deezer.search(g.second, g.first, true) }
-                        if (ti == 0) steps.add { MusicBrainz.search(g.second, g.first, s.durationMs, false) }
-                        steps.add { MusicBrainz.search(g.second, g.first, s.durationMs, true) }
-                        steps.add { ITunes.search(g.second, g.first) }
-                        for (step in steps) {
-                            val results = try {
-                                withContext(Dispatchers.IO) { step() }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Throwable) {
-                                continue // this source is down or busy: the others may still answer
+                for (s in todo) {
+                    launch {
+                        workers.withPermit {
+                            if (stop.get() || !enabled(ctx)) return@withPermit
+                            val tries = guesses(s)
+                            if (tries.isEmpty()) {
+                                synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
+                                status = "Fixing songs: " + finished.incrementAndGet() + " / " + todo.size
+                                return@withPermit
                             }
-                            okSteps++
-                            m = pick(results, g.second, g.first, s.durationMs)
-                            if (m != null) break@attempts
+                            var m: SongMatch? = null
+                            var okSteps = 0
+                            attempts@ for ((ti, g) in tries.withIndex()) {
+                                // Deezer first (fast, wide catalogue). iTunes and MusicBrainz are slow (rate limited),
+                                // so they are only asked when Deezer found nothing, and only for the first guess.
+                                val steps = ArrayList<Pair<String, () -> List<SongMatch>>>()
+                                if (ti == 0) steps.add("dz1" to { Deezer.search(g.second, g.first, false) })
+                                steps.add("dz2" to { Deezer.search(g.second, g.first, true) })
+                                if (ti == 0) {
+                                    steps.add("it" to { ITunes.search(g.second, g.first) })
+                                    steps.add("mb" to { MusicBrainz.search(g.second, g.first, s.durationMs, true) })
+                                }
+                                for ((id, step) in steps) {
+                                    // the same song twice on the phone (or the same title/artist) is asked only once
+                                    val ck = id + "|" + norm(g.first) + "|" + norm(g.second) + "|" + (s.durationMs / 1000)
+                                    val results = cache[ck] ?: try {
+                                        withContext(Dispatchers.IO) { step() }.also { cache[ck] = it }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Throwable) {
+                                        continue // this source is down or busy: the others may still answer
+                                    }
+                                    okSteps++
+                                    m = pick(results, g.second, g.first, s.durationMs)
+                                    if (m != null) break@attempts
+                                }
+                            }
+                            if (m == null && okSteps == 0) {
+                                // every source failed: a network problem, not a miss. Leave the song for the next run.
+                                if (netFails.incrementAndGet() >= 6) {
+                                    stop.set(true)
+                                    status = "Paused: cannot reach the online song databases. It will try again later."
+                                }
+                                return@withPermit
+                            }
+                            netFails.set(0)
+                            val match = m
+                            if (match != null) {
+                                val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, match.releaseId, match.artUrl) } ?: ""
+                                onFix(s.id, match, art)
+                                synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
+                            } else {
+                                synchronized(lock) { miss[s.key] = System.currentTimeMillis(); saveMiss(ctx, miss) }
+                            }
+                            if (!stop.get()) status = "Fixing songs: " + finished.incrementAndGet() + " / " + todo.size
                         }
                     }
-                    // only a real network problem (every source failed) pauses and retries the song
-                    val failed = m == null && okSteps == 0
-                    if (failed) {
-                        fails++
-                        if (fails >= 4) { paused = true; status = "Paused: cannot reach the online song databases. It will try again later."; return@coroutineScope }
-                        status = "Song databases are busy or offline. Retrying..."
-                        delay(8000L * fails)
-                        continue // same song again
-                    }
-                    fails = 0
-                    val key = s.key
-                    val match = m
-                    if (match != null) {
-                        launch {
-                            val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, match.releaseId, match.artUrl) } ?: ""
-                            onFix(s.id, match, art)
-                            done.add(key); saveChecked(ctx, done)
-                        }
-                    } else {
-                        miss[key] = System.currentTimeMillis(); saveMiss(ctx, miss)
-                    }
-                    idx++
                 }
             }
         } finally {
-            if (!paused) status = ""
+            if (!stop.get()) status = ""
         }
     }
 }
