@@ -64,7 +64,10 @@ import java.net.URLEncoder
 
 /** Keys come from the build: set the GitHub secret AUDIUS_API_KEY (free at https://api.audius.co/plans). Empty still works, with lower rate limits. Never use a bearer token or secret here. */
 object ApiKeys {
-    val AUDIUS_API_KEY: String = BuildConfig.AUDIUS_API_KEY
+    /** Read from the generated BuildConfig by name, so the app still builds (with no key) if that setting is missing. */
+    val AUDIUS_API_KEY: String = try {
+        Class.forName("com.pulse.music.BuildConfig").getField("AUDIUS_API_KEY").get(null) as? String ?: ""
+    } catch (t: Throwable) { "" }
     const val APP_NAME = "PulseMusic"
 }
 
@@ -199,7 +202,7 @@ private val OnlineChips = listOf(
     "Electronic" to "electronic", "Rock" to "rock", "Jazz" to "jazz"
 )
 
-private fun fmt(ms: Long): String {
+private fun fmtOnline(ms: Long): String {
     if (ms <= 0) return ""
     val s = ms / 1000
     return "%d:%02d".format(s / 60, s % 60)
@@ -264,7 +267,7 @@ fun OnlineTab(vm: PlayerVM) {
                                 Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
                                     color = if (t.mediaId == currentId) PulsePink else MaterialTheme.colorScheme.onSurface)
                                 Text(
-                                    listOf(t.artist, t.source, fmt(t.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    listOf(t.artist, t.source, fmtOnline(t.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
