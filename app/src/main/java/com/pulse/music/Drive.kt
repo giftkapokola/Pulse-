@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -45,6 +51,7 @@ import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -52,19 +59,18 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Google Drive, optional. "drive.readonly" lets Pulse list and stream the music already in the user's Drive;
- * "drive.file" lets it upload into its own "Pulse Music" folder. Pulse never edits or deletes other files.
+ * Google Drive, optional. Only the "drive.file" permission is requested: Pulse can use the songs the user
+ * picks with Google's file picker, and the "Pulse Music" folder it creates itself. Nothing else in the Drive.
  * The Android OAuth client is matched by package name + signing key, so no client id is needed in code.
  */
 object DriveAuth {
     private const val SCOPE_FILE = "https://www.googleapis.com/auth/drive.file"
-    private const val SCOPE_READ = "https://www.googleapis.com/auth/drive.readonly"
 
     @Volatile private var token: String? = null
     @Volatile private var tokenAt = 0L
 
     fun request(): AuthorizationRequest =
-        AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE_FILE), Scope(SCOPE_READ))).build()
+        AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE_FILE))).build()
 
     fun accept(r: AuthorizationResult) {
         token = r.accessToken
@@ -115,12 +121,13 @@ object DriveApi {
     }
 
     /** The "Pulse Music" folder (made on first use). */
-    fun folder(token: String, sp: android.content.SharedPreferences): String {
+    fun folder(token: String, sp: android.content.SharedPreferences, create: Boolean = true): String? {
         sp.getString("folder", null)?.let { return it }
         val q = "name='$FOLDER_NAME' and mimeType='application/vnd.google-apps.folder' and trashed=false"
         val found = get("$API?q=${enc(q)}&fields=${enc("files(id)")}&pageSize=1", token).optJSONArray("files")
         var id = found?.optJSONObject(0)?.optString("id").orEmpty()
         if (id.isEmpty()) {
+            if (!create) return null
             val c = URL("$API?fields=id").openConnection() as HttpURLConnection
             try {
                 c.requestMethod = "POST"
@@ -139,12 +146,12 @@ object DriveApi {
         return id
     }
 
-    /** Every audio file in the user's Drive (not in the bin). */
-    fun list(token: String): List<DriveFile> {
+    /** Songs in the Pulse Music folder (the ones uploaded from this app). */
+    fun list(token: String, folderId: String): List<DriveFile> {
         val out = ArrayList<DriveFile>()
         var page: String? = null
         do {
-            val q = "trashed=false and mimeType contains 'audio/'"
+            val q = "'$folderId' in parents and trashed=false and mimeType contains 'audio/'"
             var url = "$API?q=${enc(q)}&fields=${enc("nextPageToken,files(id,name,size)")}&pageSize=200&orderBy=name"
             if (page != null) url += "&pageToken=" + enc(page)
             val j = get(url, token)
@@ -187,6 +194,99 @@ object DriveApi {
     }
 }
 
+/** Songs the user picked with Google's picker, kept on the phone. */
+object PickedStore {
+    fun load(sp: android.content.SharedPreferences): List<DriveFile> = try {
+        val arr = JSONArray(sp.getString("picked", "[]"))
+        (0 until arr.length()).map { val o = arr.getJSONObject(it); DriveFile(o.getString("id"), o.optString("name", "Song"), o.optLong("size", 0L)) }
+    } catch (e: Exception) { emptyList() }
+
+    fun save(sp: android.content.SharedPreferences, list: List<DriveFile>) {
+        val arr = JSONArray()
+        for (f in list) arr.put(JSONObject().put("id", f.id).put("name", f.name).put("size", f.size))
+        sp.edit().putString("picked", arr.toString()).apply()
+    }
+}
+
+/**
+ * Google's own file picker, shown in a web view. Files the user ticks there become available to Pulse
+ * (drive.file). Needs an API key and the project number from the Google Cloud project.
+ */
+private const val PICKER_API_KEY = "AIzaSyBjeplfRXJhq9Mcq59FEaK09CW7XJWO3zA"
+private const val PROJECT_NUMBER = "733792999495"
+
+private class PickerBridge(val onDone: (String) -> Unit, val onCancel: () -> Unit) {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @android.webkit.JavascriptInterface fun done(json: String) { main.post { onDone(json) } }
+    @android.webkit.JavascriptInterface fun cancel() { main.post { onCancel() } }
+}
+
+private fun pickerHtml(token: String): String = """
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#14040F;color:#fff;font-family:sans-serif}</style>
+<script src="https://apis.google.com/js/api.js"></script></head><body><p style="padding:16px">Loading Google Drive...</p>
+<script>
+var TOKEN=%TOKEN%, KEY=%KEY%, APP=%APP%;
+function boot(){
+  gapi.load('picker', function(){
+    var audio = new google.picker.DocsView(google.picker.ViewId.DOCS)
+      .setIncludeFolders(true)
+      .setMimeTypes('audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/flac,audio/x-flac,audio/ogg,audio/wav,audio/x-wav,audio/webm,audio/opus,audio/3gpp,audio/amr');
+    var all = new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true);
+    var picker = new google.picker.PickerBuilder()
+      .addView(audio).addView(all)
+      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setOAuthToken(TOKEN).setDeveloperKey(KEY).setAppId(APP)
+      .setCallback(function(d){
+        if (d.action == google.picker.Action.PICKED) {
+          Pulse.done(JSON.stringify(d.docs.map(function(x){ return {id:x.id, name:x.name, size:x.sizeBytes||0}; })));
+        } else if (d.action == google.picker.Action.CANCEL) { Pulse.cancel(); }
+      }).build();
+    picker.setVisible(true);
+  });
+}
+if (window.gapi) boot(); else window.onload = boot;
+</script></body></html>
+""".trimIndent()
+    .replace("%TOKEN%", JSONObject.quote(token))
+    .replace("%KEY%", JSONObject.quote(PICKER_API_KEY))
+    .replace("%APP%", JSONObject.quote(PROJECT_NUMBER))
+
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun DrivePickerDialog(token: String, onPicked: (List<DriveFile>) -> Unit, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF14040F)) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { c ->
+                    android.webkit.WebView(c).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        webViewClient = android.webkit.WebViewClient()
+                        addJavascriptInterface(PickerBridge(
+                            onDone = { json ->
+                                val list = try {
+                                    val arr = JSONArray(json)
+                                    (0 until arr.length()).map {
+                                        val o = arr.getJSONObject(it)
+                                        DriveFile(o.getString("id"), o.optString("name", "Song"), o.optLong("size", 0L))
+                                    }
+                                } catch (e: Exception) { emptyList() }
+                                onPicked(list)
+                            },
+                            onCancel = onClose
+                        ), "Pulse")
+                        loadDataWithBaseURL("https://pulse-music.app/", pickerHtml(token), "text/html", "utf-8", null)
+                    }
+                },
+                onRelease = { it.destroy() }
+            )
+        }
+    }
+}
+
 private fun mb(bytes: Long) = if (bytes <= 0) "" else String.format("%.1f MB", bytes / 1048576.0)
 
 @Composable
@@ -194,21 +294,25 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sp = remember { ctx.applicationContext.getSharedPreferences("pulse_drive", Context.MODE_PRIVATE) }
-    var connected by remember { mutableStateOf(sp.getBoolean("on", false) && sp.getBoolean("ro", false)) }
+    var connected by remember { mutableStateOf(sp.getBoolean("on", false) && sp.getBoolean("v3", false)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var files by remember { mutableStateOf<List<DriveFile>>(emptyList()) }
+    var picked by remember { mutableStateOf(PickedStore.load(sp)) }
+    var cloud by remember { mutableStateOf<List<DriveFile>>(emptyList()) }
+    var pickerToken by remember { mutableStateOf<String?>(null) }
+    val files = (picked + cloud).distinctBy { it.id }
 
     fun load() {
         scope.launch {
             busy = true
             status = ""
             try {
-                files = withContext(Dispatchers.IO) {
+                cloud = withContext(Dispatchers.IO) {
                     val t = DriveAuth.blocking(ctx) ?: throw IllegalStateException("Please sign in again.")
-                    DriveApi.list(t)
+                    val fid = DriveApi.folder(t, sp, create = false)
+                    if (fid == null) emptyList() else DriveApi.list(t, fid)
                 }
-                if (files.isEmpty()) status = "No audio files found in your Drive."
+                if (files.isEmpty()) status = "No songs yet. Tap \"Add songs from Drive\" or upload some from this phone."
             } catch (e: Exception) {
                 if (e.message == "Please sign in again.") connected = false
                 status = e.message ?: "Could not load your Drive."
@@ -220,7 +324,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
     val signInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         try {
             DriveAuth.accept(Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data))
-            sp.edit().putBoolean("on", true).putBoolean("ro", true).apply()
+            sp.edit().putBoolean("on", true).putBoolean("v3", true).apply()
             connected = true
             load()
         } catch (e: Exception) {
@@ -237,7 +341,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
                     signInLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                 } else {
                     DriveAuth.accept(r)
-                    sp.edit().putBoolean("on", true).putBoolean("ro", true).apply()
+                    sp.edit().putBoolean("on", true).putBoolean("v3", true).apply()
                     connected = true
                     load()
                 }
@@ -253,7 +357,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
             try {
                 withContext(Dispatchers.IO) {
                     val t = DriveAuth.blocking(ctx) ?: throw IllegalStateException("Please sign in again.")
-                    val fid = DriveApi.folder(t, sp)
+                    val fid = DriveApi.folder(t, sp)!!
                     for (u in uris) { DriveApi.upload(ctx, t, fid, u); done++ }
                 }
                 status = "Uploaded $done song" + if (done == 1) "." else "s."
@@ -267,11 +371,24 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
 
     androidx.compose.runtime.LaunchedEffect(Unit) { if (connected) load() }
 
+    pickerToken?.let { tk ->
+        DrivePickerDialog(
+            token = tk,
+            onPicked = { list ->
+                picked = (picked + list).distinctBy { it.id }
+                PickedStore.save(sp, picked)
+                pickerToken = null
+                status = "Added ${list.size} song" + if (list.size == 1) "." else "s."
+            },
+            onClose = { pickerToken = null }
+        )
+    }
+
     PageFrame(vm, "Google Drive", onBack) {
         PageCard {
             Text(
-                "Optional. Connect your own Google account to play the music already in your Drive. " +
-                    "Pulse only reads audio files (and uploads into a \"Pulse Music\" folder if you choose). Local music keeps working without this.",
+                "Optional. Connect your own Google account, then pick songs from your Drive to stream them in Pulse. " +
+                    "Pulse can only use the songs you pick (and a \"Pulse Music\" folder it creates for uploads). Local music keeps working without this.",
                 color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp)
             )
         }
@@ -280,12 +397,24 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
             Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) { Text("Connect Google Drive") }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy) { Text("Upload songs") }
+                Button(onClick = {
+                    if (PICKER_API_KEY.startsWith("PASTE")) {
+                        status = "The Google API key is not set yet."
+                    } else {
+                        scope.launch {
+                            val t = withContext(Dispatchers.IO) { DriveAuth.blocking(ctx) }
+                            if (t == null) { connected = false; status = "Please sign in again." } else pickerToken = t
+                        }
+                    }
+                }, enabled = !busy) { Text("Add songs from Drive") }
+                TextButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy) { Text("Upload") }
                 TextButton(onClick = { load() }, enabled = !busy) { Text("Refresh") }
                 TextButton(onClick = {
-                    sp.edit().putBoolean("on", false).putBoolean("ro", false).remove("folder").apply()
+                    sp.edit().putBoolean("on", false).putBoolean("v3", false).remove("folder").apply()
                     connected = false
-                    files = emptyList()
+                    cloud = emptyList()
+                    picked = emptyList()
+                    PickedStore.save(sp, emptyList())
                     status = ""
                 }) { Text("Disconnect") }
             }
@@ -312,6 +441,12 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
                             Text(f.title, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val s = mb(f.size)
                             if (s.isNotEmpty()) Text(s, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                        }
+                        if (picked.any { it.id == f.id }) {
+                            IconButton(onClick = {
+                                picked = picked.filter { it.id != f.id }
+                                PickedStore.save(sp, picked)
+                            }) { Icon(Icons.Filled.Close, "Remove from Pulse", tint = Color.White.copy(alpha = 0.6f)) }
                         }
                     }
                 }
