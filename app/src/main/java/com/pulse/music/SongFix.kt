@@ -213,7 +213,7 @@ object Deezer {
     /** Deezer allows about 50 requests per 5 seconds; stay well under it. */
     private fun throttle() {
         synchronized(gate) {
-            val wait = 220L - (System.currentTimeMillis() - lastCall)
+            val wait = 120L - (System.currentTimeMillis() - lastCall)
             if (wait > 0) Thread.sleep(wait)
             lastCall = System.currentTimeMillis()
         }
@@ -514,67 +514,90 @@ object AutoFix {
         val finished = java.util.concurrent.atomic.AtomicInteger(0)
         val netFails = java.util.concurrent.atomic.AtomicInteger(0)
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
-        val workers = kotlinx.coroutines.sync.Semaphore(4) // four songs are looked up at the same time
+        val workers = kotlinx.coroutines.sync.Semaphore(8) // eight songs are looked up at the same time
+        val total = todo.size
+        val slowQueue = java.util.concurrent.ConcurrentLinkedQueue<Song>() // songs Deezer could not find
+
+        fun tick() { if (!stop.get()) status = "Fixing songs: " + finished.incrementAndGet() + " / " + total }
+
+        /** Looks one song up. [slow] = the rate-limited sources (iTunes, MusicBrainz); otherwise Deezer only. */
+        suspend fun look(s: Song, slow: Boolean): Pair<SongMatch?, Int> {
+            var m: SongMatch? = null
+            var okSteps = 0
+            attempts@ for ((ti, g) in guesses(s).withIndex()) {
+                val steps = ArrayList<Pair<String, () -> List<SongMatch>>>()
+                if (!slow) {
+                    if (ti == 0) steps.add("dz1" to { Deezer.search(g.second, g.first, false) })
+                    steps.add("dz2" to { Deezer.search(g.second, g.first, true) })
+                } else if (ti == 0) {
+                    steps.add("it" to { ITunes.search(g.second, g.first) })
+                    steps.add("mb" to { MusicBrainz.search(g.second, g.first, s.durationMs, true) })
+                }
+                for ((id, step) in steps) {
+                    // the same title/artist/length asked twice is answered from memory
+                    val ck = id + "|" + norm(g.first) + "|" + norm(g.second) + "|" + (s.durationMs / 1000)
+                    val results = cache[ck] ?: try {
+                        withContext(Dispatchers.IO) { step() }.also { cache[ck] = it }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        continue // this source is down or busy: the others may still answer
+                    }
+                    okSteps++
+                    m = pick(results, g.second, g.first, s.durationMs)
+                    if (m != null) break@attempts
+                }
+            }
+            return Pair(m, okSteps)
+        }
+
         try {
             coroutineScope {
-                for (s in todo) {
-                    launch {
-                        workers.withPermit {
-                            if (stop.get() || !enabled(ctx)) return@withPermit
-                            val tries = guesses(s)
-                            if (tries.isEmpty()) {
-                                synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
-                                status = "Fixing songs: " + finished.incrementAndGet() + " / " + todo.size
-                                return@withPermit
-                            }
-                            var m: SongMatch? = null
-                            var okSteps = 0
-                            attempts@ for ((ti, g) in tries.withIndex()) {
-                                // Deezer first (fast, wide catalogue). iTunes and MusicBrainz are slow (rate limited),
-                                // so they are only asked when Deezer found nothing, and only for the first guess.
-                                val steps = ArrayList<Pair<String, () -> List<SongMatch>>>()
-                                if (ti == 0) steps.add("dz1" to { Deezer.search(g.second, g.first, false) })
-                                steps.add("dz2" to { Deezer.search(g.second, g.first, true) })
-                                if (ti == 0) {
-                                    steps.add("it" to { ITunes.search(g.second, g.first) })
-                                    steps.add("mb" to { MusicBrainz.search(g.second, g.first, s.durationMs, true) })
-                                }
-                                for ((id, step) in steps) {
-                                    // the same song twice on the phone (or the same title/artist) is asked only once
-                                    val ck = id + "|" + norm(g.first) + "|" + norm(g.second) + "|" + (s.durationMs / 1000)
-                                    val results = cache[ck] ?: try {
-                                        withContext(Dispatchers.IO) { step() }.also { cache[ck] = it }
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Throwable) {
-                                        continue // this source is down or busy: the others may still answer
+                val outer = this
+
+                suspend fun pass(list: List<Song>, slow: Boolean) {
+                    coroutineScope {
+                        for (s in list) {
+                            launch {
+                                workers.withPermit {
+                                    if (stop.get() || !enabled(ctx)) return@withPermit
+                                    if (!slow && guesses(s).isEmpty()) {
+                                        synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
+                                        tick()
+                                        return@withPermit
                                     }
-                                    okSteps++
-                                    m = pick(results, g.second, g.first, s.durationMs)
-                                    if (m != null) break@attempts
+                                    val (m, ok) = look(s, slow)
+                                    if (m == null && ok == 0) {
+                                        // every source failed: a network problem, not a miss. Leave the song for the next run.
+                                        if (netFails.incrementAndGet() >= 8) {
+                                            stop.set(true)
+                                            status = "Paused: cannot reach the online song databases. It will try again later."
+                                        }
+                                        return@withPermit
+                                    }
+                                    netFails.set(0)
+                                    if (m != null) {
+                                        // the cover downloads on its own, so this worker can start the next song right away
+                                        outer.launch {
+                                            val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, m.releaseId, m.artUrl) } ?: ""
+                                            onFix(s.id, m, art)
+                                            synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
+                                        }
+                                        tick()
+                                    } else if (!slow) {
+                                        slowQueue.add(s) // second chance with the slower sources, after everything else
+                                    } else {
+                                        synchronized(lock) { miss[s.key] = System.currentTimeMillis(); saveMiss(ctx, miss) }
+                                        tick()
+                                    }
                                 }
                             }
-                            if (m == null && okSteps == 0) {
-                                // every source failed: a network problem, not a miss. Leave the song for the next run.
-                                if (netFails.incrementAndGet() >= 6) {
-                                    stop.set(true)
-                                    status = "Paused: cannot reach the online song databases. It will try again later."
-                                }
-                                return@withPermit
-                            }
-                            netFails.set(0)
-                            val match = m
-                            if (match != null) {
-                                val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, match.releaseId, match.artUrl) } ?: ""
-                                onFix(s.id, match, art)
-                                synchronized(lock) { done.add(s.key); saveChecked(ctx, done) }
-                            } else {
-                                synchronized(lock) { miss[s.key] = System.currentTimeMillis(); saveMiss(ctx, miss) }
-                            }
-                            if (!stop.get()) status = "Fixing songs: " + finished.incrementAndGet() + " / " + todo.size
                         }
                     }
                 }
+
+                pass(todo, false)
+                if (!stop.get() && enabled(ctx)) pass(slowQueue.toList(), true)
             }
         } finally {
             if (!stop.get()) status = ""
