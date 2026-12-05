@@ -60,7 +60,7 @@ object QuoteReminder {
     fun show(ctx: Context, q: DailyQuote) {
         val nm = NotificationManagerCompat.from(ctx)
         if (!nm.areNotificationsEnabled()) return
-        val channel = NotificationChannel(CHANNEL, "Daily quote", NotificationManager.IMPORTANCE_DEFAULT)
+        val channel = NotificationChannel(CHANNEL, ctx.getString(R.string.daily_quote_channel), NotificationManager.IMPORTANCE_DEFAULT)
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val open = PendingIntent.getActivity(
             ctx, 10, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -68,8 +68,8 @@ object QuoteReminder {
         )
         val text = "\u201C" + q.text + "\u201D"
         val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Quote of the day")
+            .setSmallIcon(R.drawable.ic_stat_note)
+            .setContentTitle(ctx.getString(R.string.quote_of_the_day))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text + "\n\u2014 " + q.author))
             .setContentIntent(open)
@@ -139,8 +139,8 @@ class QuoteWidget : AppWidgetProvider() {
                 val text = sp.getString("text", "") ?: ""
                 val author = sp.getString("author", "") ?: ""
                 val rv = RemoteViews(ctx.packageName, R.layout.widget_quote)
-                rv.setTextViewText(R.id.widget_quote_text, if (text.isEmpty()) "Quote of the day" else "\u201C" + text + "\u201D")
-                rv.setTextViewText(R.id.widget_quote_author, if (text.isEmpty()) "Loading..." else "\u2014 " + author)
+                rv.setTextViewText(R.id.widget_quote_text, if (text.isEmpty()) ctx.getString(R.string.quote_of_the_day) else "\u201C" + text + "\u201D")
+                rv.setTextViewText(R.id.widget_quote_author, if (text.isEmpty()) ctx.getString(R.string.quote_loading) else "\u2014 " + author)
                 val open = PendingIntent.getActivity(
                     ctx, 11, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

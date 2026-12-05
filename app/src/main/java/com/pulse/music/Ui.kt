@@ -1,5 +1,8 @@
 package com.pulse.music
 
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
@@ -997,12 +1000,95 @@ fun SongsTab(vm: PlayerVM, list: List<Song>, state: LazyListState, onAdd: (Song)
         Text(stringResource(R.string.no_match), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), state = state) {
-        itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
-            SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(list, i) }
+    val scope = rememberCoroutineScope()
+    val currentIndex = remember(list, currentId) {
+        if (currentId == null) -1 else list.indexOfFirst { it.id.toString() == currentId }
+    }
+    // the "locate" button only shows while the playing song is scrolled out of view
+    val currentOffscreen by remember(currentIndex) {
+        derivedStateOf {
+            currentIndex >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
+            itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
+                SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(list, i) }
+            }
+        }
+        FastScrollHandle(state, list.size, Modifier.align(Alignment.CenterEnd))
+        if (currentOffscreen) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 60.dp, bottom = 104.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xCC202020))
+                    .clickable { scope.launch { state.animateScrollToItem((currentIndex - 3).coerceAtLeast(0)) } },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.locate_current_song), tint = Color.White, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
+
+/**
+ * Draggable scroll handle on the right edge of a long list. It appears while the list moves (or is dragged)
+ * and fades after a moment. Only the handle itself takes touches, so the song menus underneath keep working.
+ */
+@Composable
+fun FastScrollHandle(state: LazyListState, count: Int, modifier: Modifier = Modifier) {
+    if (count < 25) return
+    val scope = rememberCoroutineScope()
+    var trackPx by remember { mutableStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    val scrolling = state.isScrollInProgress
+    LaunchedEffect(scrolling, dragging) {
+        if (scrolling || dragging) visible = true else { kotlinx.coroutines.delay(1500); visible = false }
+    }
+    val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+    Box(modifier.fillMaxHeight().width(32.dp).onHeightChanged { trackPx = it }) {
+        if (visible && trackPx > thumbPx) {
+            val track = trackPx - thumbPx
+            val fraction = if (dragging) dragFraction else (state.firstVisibleItemIndex.toFloat() / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { androidx.compose.ui.unit.IntOffset(0, (fraction * track).toInt()) }
+                    .padding(end = 4.dp)
+                    .size(width = 26.dp, height = 56.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Color(0xCC333333))
+                    .pointerInput(count, track) {
+                        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                            onDragStart = {
+                                dragFraction = (state.firstVisibleItemIndex.toFloat() / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                dragging = true
+                            },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false }
+                        ) { change, dy ->
+                            change.consume()
+                            dragFraction = (dragFraction + dy / track).coerceIn(0f, 1f)
+                            scope.launch { state.scrollToItem((dragFraction * (count - 1)).toInt()) }
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Filled.KeyboardArrowUp, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+private fun Modifier.onHeightChanged(onHeight: (Int) -> Unit): Modifier =
+    this.then(Modifier.onSizeChanged { onHeight(it.height) })
 
 @Composable
 fun AlbumsTab(vm: PlayerVM, q: String, onOpen: (Long) -> Unit) {
