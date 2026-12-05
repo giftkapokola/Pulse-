@@ -177,8 +177,8 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             Row(
                 Modifier.fillMaxWidth().clickable {
                     try {
-                        if (unrestricted) ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        else ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+                        // Opens the system battery list (no special permission needed, Google Play friendly)
+                        ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     } catch (t: Throwable) {
                         try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) { }
                     }
