@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -69,12 +70,27 @@ import kotlin.math.abs
 /** One suggestion from the online music database. */
 data class SongMatch(val title: String, val artist: String, val album: String, val lengthMs: Long, val releaseId: String = "")
 
-/** Looks songs up on MusicBrainz (free, no account). Only called when the user taps "Search online". */
+/** MusicBrainz kept answering "too many requests" (503/429) even after waiting. */
+class RateLimitedException : java.io.IOException("MusicBrainz is busy")
+
+/** Looks songs up on MusicBrainz (free, no account). */
 object MusicBrainz {
     // MusicBrainz asks apps to identify themselves. Put your own contact (email or website) here.
     private const val USER_AGENT = "PulseMusic/1.0 ( contact: support@mail.quotesnova.com )"
 
-    private fun clean(s: String) = s.replace("\"", " ").replace("\\", " ").trim()
+    private val gate = Any()
+    private var lastCall = 0L
+
+    /** One request per second for the whole app (manual search and Auto-fix share this), as MusicBrainz requires. */
+    private fun throttle() {
+        synchronized(gate) {
+            val wait = 1050L - (System.currentTimeMillis() - lastCall)
+            if (wait > 0) Thread.sleep(wait)
+            lastCall = System.currentTimeMillis()
+        }
+    }
+
+    private fun clean(s: String) = s.replace("\"", " ").replace("\\", " ").replace(Regex("[\\[\\]()+!^~*?:{}/]"), " ").trim()
 
     /** [loose] = no exact-phrase quotes, for titles that still carry a little noise. Results are still checked by the caller. */
     fun search(title: String, artist: String, durationMs: Long, loose: Boolean = false): List<SongMatch> {
@@ -90,41 +106,76 @@ object MusicBrainz {
                 if (hasA) append(" AND artist:\"").append(a).append("\"")
             }
         }
-        val url = URL("https://musicbrainz.org/ws/2/recording?query=" + URLEncoder.encode(q, "UTF-8") + "&fmt=json&limit=15")
-        val c = url.openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 10000
-            c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", USER_AGENT)
-            c.setRequestProperty("Accept", "application/json")
-            if (c.responseCode != 200) throw java.io.IOException("HTTP " + c.responseCode)
-            val body = c.inputStream.bufferedReader().use { it.readText() }
-            val arr = JSONObject(body).optJSONArray("recordings") ?: return emptyList()
-            val out = ArrayList<SongMatch>()
-            val seen = HashSet<String>()
-            for (i in 0 until arr.length()) {
-                val r = arr.getJSONObject(i)
-                val t = r.optString("title")
-                if (t.isEmpty()) continue
-                val credits = r.optJSONArray("artist-credit")
-                val artistName = buildString {
-                    if (credits != null) for (j in 0 until credits.length()) {
-                        val ac = credits.getJSONObject(j)
-                        append(ac.optString("name")); append(ac.optString("joinphrase"))
-                    }
-                }.trim()
-                val rel = r.optJSONArray("releases")
-                val first = if (rel != null && rel.length() > 0) rel.getJSONObject(0) else null
-                val album = first?.optString("title") ?: ""
-                val releaseId = first?.optString("id") ?: ""
-                if (!seen.add((t + "|" + artistName + "|" + album).lowercase())) continue
-                out.add(SongMatch(t, artistName, album, r.optLong("length", 0L), releaseId))
+        val url = URL("https://musicbrainz.org/ws/2/recording?query=" + URLEncoder.encode(q, "UTF-8") + "&fmt=json&limit=25")
+        var attempt = 0
+        while (true) {
+            throttle()
+            val c = url.openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 10000
+                c.readTimeout = 10000
+                c.setRequestProperty("User-Agent", USER_AGENT)
+                c.setRequestProperty("Accept", "application/json")
+                val code = c.responseCode
+                if (code == 503 || code == 429) {
+                    // too many requests: wait a little and try again instead of giving up
+                    attempt++
+                    if (attempt >= 3) throw RateLimitedException()
+                    Thread.sleep(2000L * attempt)
+                    continue
+                }
+                if (code != 200) throw java.io.IOException("HTTP $code")
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                return parse(body, durationMs)
+            } finally {
+                c.disconnect()
             }
-            // closest in length to your file first
-            return out.sortedBy { if (it.lengthMs > 0) abs(it.lengthMs - durationMs) else Long.MAX_VALUE / 2 }.take(8)
-        } finally {
-            c.disconnect()
         }
+    }
+
+    /** Prefers the normal album release over compilations / live / remix releases. */
+    private fun releaseScore(r: JSONObject): Int {
+        var s = 0
+        if (r.optString("status").equals("Official", true)) s += 2
+        val g = r.optJSONObject("release-group")
+        val primary = g?.optString("primary-type") ?: ""
+        val sec = g?.optJSONArray("secondary-types")
+        if (primary.equals("Album", true)) s += 2
+        else if (primary.equals("Single", true) || primary.equals("EP", true)) s += 1
+        if (sec == null || sec.length() == 0) s += 2
+        return s
+    }
+
+    private fun parse(body: String, durationMs: Long): List<SongMatch> {
+        val arr = JSONObject(body).optJSONArray("recordings") ?: return emptyList()
+        val out = ArrayList<SongMatch>()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val t = r.optString("title")
+            if (t.isEmpty()) continue
+            val credits = r.optJSONArray("artist-credit")
+            val artistName = buildString {
+                if (credits != null) for (j in 0 until credits.length()) {
+                    val ac = credits.getJSONObject(j)
+                    append(ac.optString("name")); append(ac.optString("joinphrase"))
+                }
+            }.trim()
+            val rel = r.optJSONArray("releases")
+            var best: JSONObject? = null
+            var bestScore = -1
+            if (rel != null) for (j in 0 until rel.length()) {
+                val rr = rel.getJSONObject(j)
+                val sc = releaseScore(rr)
+                if (sc > bestScore) { best = rr; bestScore = sc }
+            }
+            val album = best?.optString("title") ?: ""
+            val releaseId = best?.optString("id") ?: ""
+            if (!seen.add((t + "|" + artistName + "|" + album).lowercase())) continue
+            out.add(SongMatch(t, artistName, album, r.optLong("length", 0L), releaseId))
+        }
+        // closest in length to your file first
+        return out.sortedBy { if (it.lengthMs > 0) abs(it.lengthMs - durationMs) else Long.MAX_VALUE / 2 }.take(10)
     }
 }
 
@@ -132,7 +183,7 @@ object MusicBrainz {
 object CoverArt {
     fun url(releaseId: String, size: Int) = "https://coverartarchive.org/release/$releaseId/front-$size"
 
-    /** Returns a file:// address, or null when this release has no cover. */
+    /** Returns a file:// address of the saved cover, or null. */
     fun download(ctx: Context, releaseId: String): String? {
         if (releaseId.isEmpty()) return null
         return try {
@@ -161,26 +212,25 @@ object CoverArt {
     }
 }
 
-/**
- * Fixes songs with missing or messy info by itself, in the background.
- * Only songs that look incomplete are checked, only confident matches are applied
- * (same title, length within 3 seconds), and each song is tried once. Manual edits are never overwritten.
- * Sends only the title, artist and length to MusicBrainz. Turn off with AutoFix.setEnabled(ctx, false).
- */
+/** Checks songs with missing or messy info on MusicBrainz and applies matches it is confident about. */
 object AutoFix {
     private const val SP = "pulse_song_autofix"
-    private const val MAX_PER_RUN = 150
+    private const val MISS_RETRY_MS = 7L * 24 * 60 * 60 * 1000 // songs with no match are tried again after a week
+
+    /** Shown on the Fix songs screen while the background check runs. Empty = idle. */
+    var status by mutableStateOf("")
+        private set
 
     fun enabled(ctx: Context) = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getBoolean("on", true)
     fun setEnabled(ctx: Context, on: Boolean) { ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply() }
 
     /** Raise this when the matching gets better: every song then gets one more automatic try. */
-    private const val LOGIC_VERSION = 2
+    private const val LOGIC_VERSION = 3
 
     private fun loadChecked(ctx: Context): MutableSet<String> {
         val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
         if (sp.getInt("logic", 1) < LOGIC_VERSION) {
-            sp.edit().remove("checked").putInt("logic", LOGIC_VERSION).apply()
+            sp.edit().remove("checked").remove("miss").putInt("logic", LOGIC_VERSION).apply()
             return HashSet()
         }
         return HashSet(sp.getStringSet("checked", emptySet()) ?: emptySet())
@@ -190,6 +240,22 @@ object AutoFix {
         ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putStringSet("checked", HashSet(set)).apply()
     }
 
+    private fun loadMiss(ctx: Context): MutableMap<String, Long> {
+        val out = HashMap<String, Long>()
+        try {
+            val o = JSONObject(ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).getString("miss", "{}") ?: "{}")
+            for (k in o.keys()) out[k] = o.optLong(k)
+        } catch (t: Throwable) {
+        }
+        return out
+    }
+
+    private fun saveMiss(ctx: Context, miss: Map<String, Long>) {
+        val o = JSONObject()
+        for ((k, v) in miss) o.put(k, v)
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit().putString("miss", o.toString()).apply()
+    }
+
     private val ext = Regex("""\.(mp3|m4a|flac|ogg|wav|aac|opus|wma)$""", RegexOption.IGNORE_CASE)
     private val lead = Regex("""^\s*\d{1,3}\s*[-._)]\s*""")
     private val junk = Regex("""\s*[\(\[](official|lyric|lyrics|audio|video|music video|hd|hq|free download|full song)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
@@ -197,72 +263,152 @@ object AutoFix {
     private val tail = Regex("""\s*[\(\[]?\s*(official\s+(music\s+|lyric\s+)?|music\s+|lyric\s+)(video|audio)\b.*$|\s*[\(\[]\s*\d+\s*k(bps)?\s*[\)\]]|\s+\d{5,8}$""", RegexOption.IGNORE_CASE)
     private val spaces = Regex("""\s+""")
 
-    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    // noise that should not stop a match: "(feat. X)", "ft. X", "(Remastered 2011)", "- 2011 Remaster", "(Lyrics)" ...
+    private val noiseBracket = Regex("""\s*[\(\[][^\)\]]*\b(feat|ft|featuring|official|lyrics?|audio|video|visuali[sz]er|hd|hq|remaster(ed)?|explicit|clean)\b[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
+    private val featTail = Regex("""\s+(feat\.?|ft\.?|featuring)\s+.*$""", RegexOption.IGNORE_CASE)
+    private val remasterTail = Regex("""\s+-\s+(\d{4}\s+)?remaster(ed)?.*$""", RegexOption.IGNORE_CASE)
+    private val accents = Regex("\\p{M}+")
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+
+    private fun fold(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(accents, "").lowercase()
+    private fun norm(s: String) = fold(s).filter { it.isLetterOrDigit() }
+    private fun words(s: String) = fold(s).split(nonWord).filter { it.isNotEmpty() }.toSet()
+    private fun core(s: String) = s.replace(noiseBracket, "").replace(featTail, "").replace(remasterTail, "").replace(spaces, " ").trim()
     private fun isUnknown(s: String) = s.isBlank() || s.startsWith("unknown", true)
     private fun looksLikeFile(t: String) = ext.containsMatchIn(t) || t.contains('_') || lead.containsMatchIn(t)
 
     private fun needsFix(s: Song) = s.fixKey.isEmpty() && !s.title.startsWith("Unknown title", true) &&
-        (isUnknown(s.artist) || isUnknown(s.album) || looksLikeFile(s.title))
+        (isUnknown(s.artist) || isUnknown(s.album) || looksLikeFile(s.title) || junk.containsMatchIn(s.title) || tail.containsMatchIn(s.title))
 
-    /** Best guess of (artist, title) from what the file says, e.g. "03_Artist - Song.mp3". */
-    private fun guess(s: Song): Pair<String, String> {
+    /** Title similarity, 0.0 to 1.0. 1.0 = same after removing feat./remaster/lyrics noise. */
+    private fun sim(a: String, b: String): Double {
+        val na = norm(core(a)); val nb = norm(core(b))
+        if (na.isNotEmpty() && na == nb) return 1.0
+        val x = words(core(a)); val y = words(core(b))
+        if (x.isEmpty() || y.isEmpty()) return 0.0
+        return x.intersect(y).size.toDouble() / x.union(y).size
+    }
+
+    private fun artistOk(candidate: String, artist: String): Boolean {
+        val c = norm(candidate); val a = norm(artist)
+        if (c.isEmpty() || a.isEmpty()) return false
+        if (c.contains(a) || a.contains(c)) return true
+        val x = words(candidate); val y = words(artist)
+        if (x.isEmpty() || y.isEmpty()) return false
+        return x.intersect(y).size.toDouble() / minOf(x.size, y.size) >= 0.6
+    }
+
+    /** Guesses of (artist, title) from what the file says, best first, e.g. "03_Artist - Song.mp3". */
+    private fun guesses(s: Song): List<Pair<String, String>> {
         // order matters: strip "76_" BEFORE the underscores turn into spaces, then remove noise
         var t = s.title.replace(ext, "").replace(lead, "").replace('_', ' ')
             .replace(junk, "").replace(tail, "").replace(spaces, " ").trim()
         var a = if (isUnknown(s.artist)) "" else s.artist
+        val out = ArrayList<Pair<String, String>>()
         val i = t.indexOf(" - ")
         if (i > 0) {
-            if (a.isEmpty()) { a = t.substring(0, i).trim(); t = t.substring(i + 3).trim() }
-            else if (norm(t.substring(0, i)) == norm(a)) t = t.substring(i + 3).trim()
+            val left = t.substring(0, i).trim()
+            val right = t.substring(i + 3).trim()
+            if (a.isEmpty()) {
+                out.add(left to right)            // "Artist - Title"
+                out.add(right to left)            // or "Title - Artist"
+                return out.filter { it.second.isNotBlank() }
+            }
+            if (norm(left) == norm(a)) t = right
+            else if (norm(right) == norm(a)) t = left
         }
-        return a to t
+        out.add(a to t)
+        return out.filter { it.second.isNotBlank() }
     }
 
     private fun pick(list: List<SongMatch>, title: String, artist: String, durMs: Long): SongMatch? {
-        val good = list.filter {
-            it.lengthMs > 0 && abs(it.lengthMs - durMs) <= 3000 && norm(it.title) == norm(title) && it.artist.isNotBlank() &&
-                (artist.isEmpty() || norm(it.artist).contains(norm(artist)) || norm(artist).contains(norm(it.artist)))
+        val scored = list.mapNotNull { m ->
+            if (m.artist.isBlank()) return@mapNotNull null
+            val ts = sim(m.title, title)
+            if (ts < 0.8) return@mapNotNull null
+            if (artist.isNotEmpty() && !artistOk(m.artist, artist)) return@mapNotNull null
+            val diff = if (m.lengthMs > 0) abs(m.lengthMs - durMs) else -1L
+            val maxDiff = if (artist.isEmpty()) 6000L else 10000L
+            if (diff > maxDiff) return@mapNotNull null
+            // MusicBrainz has no length for it: only trust an exact title with a known artist
+            if (diff < 0 && (artist.isEmpty() || ts < 1.0)) return@mapNotNull null
+            Triple(m, ts, diff)
         }
-        if (good.isEmpty()) return null
+        if (scored.isEmpty()) return null
         // same title and length but different artists: not sure which one, so skip
-        if (artist.isEmpty() && good.map { norm(it.artist) }.toSet().size > 1) return null
-        return good.first()
+        if (artist.isEmpty() && scored.map { norm(it.first.artist) }.toSet().size > 1) return null
+        return scored.sortedWith(
+            compareByDescending<Triple<SongMatch, Double, Long>> { it.second }
+                .thenBy { if (it.third < 0) Long.MAX_VALUE else it.third }
+        ).first().first
     }
 
-    /** Checks songs one by one (MusicBrainz allows about one request per second). Stops quietly if offline or blocked. */
+    /**
+     * Checks songs one by one. The one-request-per-second rule is enforced inside MusicBrainz.search, so there are no extra
+     * fixed pauses. Cover pictures download in the background while the next song is being looked up.
+     * A network problem pauses and retries the same song; it no longer stops the whole run on the first error.
+     */
     suspend fun run(ctx: Context, songs: List<Song>, onFix: suspend (songId: Long, match: SongMatch, art: String) -> Unit) {
         if (!enabled(ctx)) return
         val done = loadChecked(ctx)
-        val todo = songs.filter { needsFix(it) && it.key !in done }.take(MAX_PER_RUN)
-        for (s in todo) {
-            if (!enabled(ctx)) return
-            val (a, t) = guess(s)
-            if (t.isBlank()) { done.add(s.key); saveChecked(ctx, done); continue }
-            val results = try {
-                withContext(Dispatchers.IO) { MusicBrainz.search(t, a, s.durationMs) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                return // offline or blocked: leave the rest for next time
-            }
-            var m = pick(results, t, a, s.durationMs)
-            if (m == null) {
-                delay(1100) // MusicBrainz: about one request per second
-                val loose = try {
-                    withContext(Dispatchers.IO) { MusicBrainz.search(t, a, s.durationMs, loose = true) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    return
+        val miss = loadMiss(ctx)
+        val now = System.currentTimeMillis()
+        val todo = songs.filter { s ->
+            needsFix(s) && s.key !in done && (miss[s.key]?.let { now - it > MISS_RETRY_MS } ?: true)
+        }
+        if (todo.isEmpty()) { status = ""; return }
+        var paused = false
+        try {
+            coroutineScope {
+                var idx = 0
+                var fails = 0
+                while (idx < todo.size) {
+                    if (!enabled(ctx)) break
+                    val s = todo[idx]
+                    status = "Fixing songs: " + (idx + 1) + " / " + todo.size
+                    val tries = guesses(s)
+                    if (tries.isEmpty()) { done.add(s.key); saveChecked(ctx, done); idx++; continue }
+                    var m: SongMatch? = null
+                    var failed = false
+                    attempts@ for ((ti, g) in tries.withIndex()) {
+                        for (loose in booleanArrayOf(false, true)) {
+                            if (ti > 0 && !loose) continue // the swapped guess only gets the looser search
+                            val results = try {
+                                withContext(Dispatchers.IO) { MusicBrainz.search(g.second, g.first, s.durationMs, loose) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                failed = true
+                                break@attempts
+                            }
+                            m = pick(results, g.second, g.first, s.durationMs)
+                            if (m != null) break@attempts
+                        }
+                    }
+                    if (failed) {
+                        fails++
+                        if (fails >= 4) { paused = true; status = "Paused: cannot reach MusicBrainz. It will try again later."; return@coroutineScope }
+                        status = "MusicBrainz is busy or offline. Retrying..."
+                        delay(8000L * fails)
+                        continue // same song again
+                    }
+                    fails = 0
+                    val key = s.key
+                    val match = m
+                    if (match != null) {
+                        launch {
+                            val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, match.releaseId) } ?: ""
+                            onFix(s.id, match, art)
+                            done.add(key); saveChecked(ctx, done)
+                        }
+                    } else {
+                        miss[key] = System.currentTimeMillis(); saveMiss(ctx, miss)
+                    }
+                    idx++
                 }
-                m = pick(loose, t, a, s.durationMs)
             }
-            if (m != null) {
-                val art = withContext(Dispatchers.IO) { CoverArt.download(ctx, m.releaseId) } ?: ""
-                onFix(s.id, m, art)
-            }
-            done.add(s.key); saveChecked(ctx, done)
-            delay(1200)
+        } finally {
+            if (!paused) status = ""
         }
     }
 }
@@ -498,6 +644,9 @@ fun FixSongsScreen(vm: PlayerVM, onBack: () -> Unit) {
                         },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PulsePink)
                     )
+                }
+                if (AutoFix.status.isNotEmpty()) {
+                    Text(AutoFix.status, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), fontSize = 14.sp, color = PulsePink)
                 }
                 Text(
                     stringResource(R.string.song_fix_n, fixed.size),
