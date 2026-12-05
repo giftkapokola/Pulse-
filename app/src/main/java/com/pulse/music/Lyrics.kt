@@ -479,7 +479,7 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
             TextButton(onClick = { ui.setOffset(ui.offsetMs + 500) }) { Text("+0.5 s", color = Color.White) }
             TextButton(onClick = { ui.setFontScale(ui.fontScale - 0.1f) }) { Text("A\u2212", color = Color.White) }
             TextButton(onClick = { ui.setFontScale(ui.fontScale + 0.1f) }) { Text("A+", color = Color.White) }
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import .lrc", color = Color.White) }
+            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.t_import_lrc), color = Color.White) }
             TextButton(
                 enabled = curLine >= 0 || ui.result?.plain?.isNotBlank() == true,
                 onClick = {
@@ -491,7 +491,7 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
                     }
                     ctx.startActivity(android.content.Intent.createChooser(send, null))
                 }
-            ) { Text("Share line", color = Color.White) }
+            ) { Text(stringResource(R.string.t_share_line), color = Color.White) }
             TextButton(
                 enabled = curLine >= 0 || ui.result?.plain?.isNotBlank() == true,
                 onClick = {
@@ -499,7 +499,7 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
                     val body = if (line.isNotBlank()) line else ui.result?.plain?.lines()?.firstOrNull { it.isNotBlank() }.orEmpty()
                     ShareCards.lyric(ctx, body, title, artist)
                 }
-            ) { Text("Share image", color = Color.White) }
+            ) { Text(stringResource(R.string.t_share_image), color = Color.White) }
         }
         LyricsBody(vm, ui, Modifier.weight(1f).fillMaxWidth())
     }

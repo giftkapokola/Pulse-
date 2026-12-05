@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.app.Activity
 import android.app.RecoverableSecurityException
@@ -323,7 +324,7 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
                 Art(cover?.let { Uri.fromFile(it) } ?: song.artUri, Modifier.size(72.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Edit tags", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(stringResource(R.string.t_edit_tags), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(
                         "Saved inside the music file, so other apps see the change too.",
                         fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 2.dp)
@@ -331,23 +332,23 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.t_tag_title)) })
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Artist") })
+            OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.t_tag_artist)) })
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Album") })
+            OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.t_tag_album)) })
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Album artist") })
+            OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.t_tag_album_artist)) })
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Genre") })
+            OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.t_tag_genre)) })
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    year, { year = it.filter { c -> c.isDigit() }.take(4) }, Modifier.weight(1f), singleLine = true, label = { Text("Year") },
+                    year, { year = it.filter { c -> c.isDigit() }.take(4) }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.t_tag_year)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 OutlinedTextField(
-                    track, { track = it.filter { c -> c.isDigit() }.take(3) }, Modifier.weight(1f), singleLine = true, label = { Text("Track no.") },
+                    track, { track = it.filter { c -> c.isDigit() }.take(3) }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.t_tag_track)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
@@ -356,7 +357,7 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
                 OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !busy) {
                     Text(if (cover == null) "Choose cover picture" else "Change cover picture", color = Color.White)
                 }
-                if (cover != null) Text("New cover ready", fontSize = 13.sp, color = PulsePink)
+                if (cover != null) Text(stringResource(R.string.t_new_cover_ready), fontSize = 13.sp, color = PulsePink)
             }
             Spacer(Modifier.height(14.dp))
             Button(
@@ -398,12 +399,12 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
                         }
                     }
                 }
-            ) { Text("Save to file") }
+            ) { Text(stringResource(R.string.t_save_to_file)) }
             if (busy) {
                 Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = PulsePink, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Working...", fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+                    Text(stringResource(R.string.t_working), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
                 }
             }
             if (message.isNotEmpty()) Text(message, Modifier.padding(top = 14.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.error)

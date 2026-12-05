@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -127,11 +128,11 @@ fun QuotesNovaTab() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("QUOTE OF THE DAY", color = Color(0xFFB66FF9), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Text(stringResource(R.string.t_quote_of_day_caps), color = Color(0xFFB66FF9), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Spacer(Modifier.height(20.dp))
         val q = quote
         when {
-            loading -> Text("Loading…", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
+            loading -> Text(stringResource(R.string.t_loading_dots), color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
             failed || q == null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "Couldn't load today's quote. Check your connection and try again.",
@@ -187,7 +188,7 @@ fun QuotesNovaTab() {
                 .clickable { reload++ }.padding(horizontal = 28.dp, vertical = 10.dp)
         )
         Spacer(Modifier.height(10.dp))
-        Text("from quotesnova.com", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
+        Text(stringResource(R.string.t_from_quotesnova), color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
     }
 }
 

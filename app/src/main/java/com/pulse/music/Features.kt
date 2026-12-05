@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -219,7 +220,7 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
                     Art(top.first.artUri, Modifier.size(72.dp))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Top song", fontSize = 13.sp, color = PulsePink)
+                        Text(stringResource(R.string.t_top_song), fontSize = 13.sp, color = PulsePink)
                         Text(top.first.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text(top.first.artist + " \u00B7 " + top.second + " plays", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
                     }
@@ -227,13 +228,13 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
                 if (artistRows.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF14040F)).padding(14.dp)) {
-                        Text("Top artist", fontSize = 13.sp, color = PulsePink)
+                        Text(stringResource(R.string.t_top_artist), fontSize = 13.sp, color = PulsePink)
                         Text(artistRows.first().first, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text(artistRows.first().second.toString() + " plays", fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text("Top songs", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(stringResource(R.string.t_top_songs), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.height(6.dp))
                 rows.take(10).forEachIndexed { i, (song, n) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,7 +249,7 @@ fun ReplayPage(vm: PlayerVM, onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text("Top artists", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(stringResource(R.string.t_top_artists), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.height(6.dp))
                 artistRows.take(5).forEachIndexed { i, (artist, n) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

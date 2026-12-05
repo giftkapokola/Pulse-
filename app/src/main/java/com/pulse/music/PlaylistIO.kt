@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -198,13 +199,13 @@ fun PlaylistActions(vm: PlayerVM, onNew: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedButton(onClick = onNew) {
-            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("New playlist")
+            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.t_new_playlist))
         }
         OutlinedButton(onClick = { picker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/x-scpls", "text/plain", "*/*")) }) {
-            Icon(Icons.Filled.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("Import")
+            Icon(Icons.Filled.FileDownload, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.t_import_word))
         }
         OutlinedButton(onClick = { RuleEditorHost.create() }) {
-            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Rule playlist")
+            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.t_rule_playlist))
         }
     }
     val r = result
@@ -227,7 +228,7 @@ fun PlaylistActions(vm: PlayerVM, onNew: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { result = null }) { Text("OK") } }
+            confirmButton = { TextButton(onClick = { result = null }) { Text(stringResource(R.string.t_ok)) } }
         )
     }
 }

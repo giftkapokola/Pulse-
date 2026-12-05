@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -274,7 +275,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                     Modifier.padding(top = 4.dp), fontSize = 13.sp, color = PulsePink
                 )
             } else if (!p.signedIn && !editing) {
-                Text("You are not signed in", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(stringResource(R.string.t_not_signed_in), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -283,7 +284,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             PageCard {
                 OutlinedTextField(
                     nameField, { nameField = it.take(40) }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    singleLine = true, label = { Text("Your name") }
+                    singleLine = true, label = { Text(stringResource(R.string.t_your_name)) }
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
@@ -291,7 +292,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 }
                 if (photoField.isNotEmpty()) {
                     TextButton(onClick = { photoField = "" }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Remove photo", color = Color.White.copy(alpha = 0.7f))
+                        Text(stringResource(R.string.t_remove_photo), color = Color.White.copy(alpha = 0.7f))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -306,7 +307,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
-            ) { Text("Save", color = Color.White) }
+            ) { Text(stringResource(R.string.t_save), color = Color.White) }
             TextButton(
                 onClick = {
                     if (photoField.isNotEmpty() && photoField != p.photo) {
@@ -315,7 +316,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                     nameField = p.name; photoField = p.photo; editing = false
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Cancel", color = Color.White.copy(alpha = 0.7f)) }
+            ) { Text(stringResource(R.string.t_cancel), color = Color.White.copy(alpha = 0.7f)) }
         } else if (!p.signedIn) {
             PageCard {
                 Text(
@@ -329,9 +330,9 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 Button(
                     enabled = !busy, onClick = { google() }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
-                ) { Text("Continue with Google", color = Color.White) }
+                ) { Text(stringResource(R.string.t_continue_google), color = Color.White) }
                 OutlinedButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Create a profile on this phone", color = Color.White)
+                    Text(stringResource(R.string.t_create_profile_phone), color = Color.White)
                 }
             }
         } else {
@@ -339,12 +340,12 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 Button(
                     onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
-                ) { Text("Edit profile", color = Color.White) }
+                ) { Text(stringResource(R.string.t_edit_profile), color = Color.White) }
                 OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
-                    Text("Back up or restore my data", color = Color.White)
+                    Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
                 }
                 OutlinedButton(onClick = { confirmOut = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Sign out", color = Color.White)
+                    Text(stringResource(R.string.t_sign_out), color = Color.White)
                 }
             }
         }
@@ -353,7 +354,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             Row2 {
                 CircularProgressIndicator(Modifier.size(18.dp), color = PulsePink, strokeWidth = 2.dp)
                 Spacer(Modifier.size(10.dp))
-                Text("Please wait...", fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+                Text(stringResource(R.string.t_please_wait), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
             }
         }
         if (status.isNotEmpty()) {
@@ -364,12 +365,12 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
     if (confirmOut) {
         AlertDialog(
             onDismissRequest = { confirmOut = false },
-            title = { Text("Sign out?") },
-            text = { Text("Your name and photo are removed from this phone. Your music, playlists and backups are not touched.") },
+            title = { Text(stringResource(R.string.t_sign_out_q)) },
+            text = { Text(stringResource(R.string.t_sign_out_msg)) },
             confirmButton = {
-                TextButton(onClick = { AccountState.signOut(app); nameField = ""; photoField = ""; confirmOut = false }) { Text("Sign out") }
+                TextButton(onClick = { AccountState.signOut(app); nameField = ""; photoField = ""; confirmOut = false }) { Text(stringResource(R.string.t_sign_out)) }
             },
-            dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmOut = false }) { Text(stringResource(R.string.t_cancel)) } }
         )
     }
 }

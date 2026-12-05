@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +67,7 @@ fun AbLoopBar(vm: PlayerVM, position: Long) {
         }
         if (looping) {
             Spacer(Modifier.width(6.dp))
-            Text("Looping", fontSize = 12.sp, color = PulsePink, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.t_looping), fontSize = 12.sp, color = PulsePink, fontWeight = FontWeight.Medium)
         }
     }
 }

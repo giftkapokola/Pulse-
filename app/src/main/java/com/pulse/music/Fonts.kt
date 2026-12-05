@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -122,7 +123,7 @@ fun FontPage(vm: PlayerVM, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         // each name is drawn in its own font so you can see it before choosing
                         Text(f.label, color = if (on) PulsePink else Color.White, fontSize = 17.sp, fontFamily = f.family, fontWeight = FontWeight.SemiBold)
-                        Text("Play your music, your way", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, fontFamily = f.family)
+                        Text(stringResource(R.string.t_play_your_way), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, fontFamily = f.family)
                     }
                     if (on) Text("✓", color = PulsePink, fontSize = 16.sp)
                 }

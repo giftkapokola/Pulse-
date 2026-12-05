@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -288,11 +289,11 @@ fun RuleEditorScreen(vm: PlayerVM, start: RulePlaylist, oldName: String?, onClos
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             OutlinedTextField(
                 name, { name = it; error = "" }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Playlist name") }
+                label = { Text(stringResource(R.string.t_playlist_name)) }
             )
             if (error.isNotEmpty()) Text(error, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(16.dp))
-            Text("Songs must match", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            Text(stringResource(R.string.t_songs_must_match), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("All rules", matchAll) { matchAll = true }
@@ -331,14 +332,14 @@ fun RuleEditorScreen(vm: PlayerVM, start: RulePlaylist, oldName: String?, onClos
             OutlinedButton(onClick = { rules.add(SmartRules.defaultRule("artist")) }) {
                 Icon(Icons.Filled.Add, null, tint = Color.White)
                 Spacer(Modifier.width(6.dp))
-                Text("Add rule", color = Color.White)
+                Text(stringResource(R.string.t_add_rule), color = Color.White)
             }
             Spacer(Modifier.height(20.dp))
-            Text("Order", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            Text(stringResource(R.string.t_order), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             ChipRow { SmartRules.sorts.forEach { (code, label) -> Pill(label, sort == code) { sort = code } } }
             Spacer(Modifier.height(16.dp))
-            Text("Maximum songs", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            Text(stringResource(R.string.t_max_songs), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             ChipRow { SmartRules.limits.forEach { (n, label) -> Pill(label, limit == n) { limit = n } } }
             Spacer(Modifier.height(20.dp))
@@ -350,7 +351,7 @@ fun RuleEditorScreen(vm: PlayerVM, start: RulePlaylist, oldName: String?, onClos
             Spacer(Modifier.height(24.dp))
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Cancel", color = Color.White) }
+            OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.t_cancel), color = Color.White) }
             Button(
                 onClick = {
                     if (draft.name.isEmpty()) error = "Give the playlist a name."
@@ -359,7 +360,7 @@ fun RuleEditorScreen(vm: PlayerVM, start: RulePlaylist, oldName: String?, onClos
                 },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = PulsePink, contentColor = Color.White)
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.t_save)) }
         }
     }
 }

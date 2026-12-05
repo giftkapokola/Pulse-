@@ -110,6 +110,6 @@ fun ColumnScope.SoundEffectsList(vm: PlayerVM, bands: Int, minL: Int, maxL: Int)
     }
     TextButton(onClick = {
         vm.resetEq(); vm.setFx("bass", 0); vm.setFx("virt", 0); vm.setFx("reverb", 0); applied = ""
-    }) { Text("Reset all effects", color = Color.White.copy(alpha = 0.7f)) }
+    }) { Text(stringResource(R.string.t_reset_effects), color = Color.White.copy(alpha = 0.7f)) }
     Spacer(Modifier.height(8.dp))
 }

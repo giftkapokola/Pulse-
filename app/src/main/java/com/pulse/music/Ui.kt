@@ -18,6 +18,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.content.Context
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -590,7 +591,7 @@ fun SelectionBar(vm: PlayerVM, visible: List<Song>) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete $n song(s)?") },
-            text = { Text("The files are removed from your phone. This cannot be undone.") },
+            text = { Text(stringResource(R.string.t_delete_files_warning)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
@@ -601,7 +602,7 @@ fun SelectionBar(vm: PlayerVM, visible: List<Song>) {
                     }
                 }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.t_cancel)) } }
         )
     }
 }
@@ -645,7 +646,7 @@ private fun SongDetailsDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
     )
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Song details") },
+        title = { Text(stringResource(R.string.t_song_details)) },
         text = {
             Column {
                 rows.forEach { (k, v) ->
@@ -973,7 +974,7 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
         if (recent.isNotEmpty()) item { Shelf("Recently added", recent) { vm.play(recent, it) } }
         if (recommended.isNotEmpty()) item { Shelf(stringResource(R.string.recommended), recommended) { vm.play(recommended, it) } }
         if (lastAdded.isNotEmpty()) {
-            item { Text("Last added", Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+            item { Text(stringResource(R.string.t_last_added), Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White) }
             itemsIndexed(lastAdded, key = { _, s -> "last-" + s.id }) { i, s ->
                 SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(lastAdded, i) }
             }
@@ -1064,7 +1065,7 @@ fun FastScrollHandle(state: LazyListState, count: Int, modifier: Modifier = Modi
                     .clip(RoundedCornerShape(13.dp))
                     .background(Color(0xCC333333))
                     .pointerInput(count, track) {
-                        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                        detectVerticalDragGestures(
                             onDragStart = {
                                 dragFraction = (state.firstVisibleItemIndex.toFloat() / (count - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
                                 dragging = true
@@ -1141,7 +1142,7 @@ fun GenresTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
     val all = rememberGenres(vm)
     val list = if (q.isEmpty()) all else all.filter { it.name.lowercase().contains(q) }
     if (all.isEmpty()) {
-        Text("No genres found. Genres come from the tags inside your song files.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.t_no_genres), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -1229,7 +1230,7 @@ fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpenRule: (Strin
     if (delRule != null) {
         AlertDialog(
             onDismissRequest = { deletingRule = null },
-            title = { Text("Delete rule playlist?") },
+            title = { Text(stringResource(R.string.t_delete_rule_playlist_q)) },
             text = { Text("\"$delRule\" will be removed. Your songs are not deleted.") },
             confirmButton = { TextButton(onClick = { vm.deleteRuleList(delRule); deletingRule = null }) { Text(stringResource(R.string.delete)) } },
             dismissButton = { TextButton(onClick = { deletingRule = null }) { Text(stringResource(R.string.cancel)) } }
@@ -1276,7 +1277,7 @@ fun RenamePlaylistDialog(vm: PlayerVM, old: String, onDone: () -> Unit, onRename
     var error by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Rename playlist") },
+        title = { Text(stringResource(R.string.t_rename_playlist)) },
         text = {
             Column {
                 OutlinedTextField(value = name, onValueChange = { name = it; error = false }, singleLine = true)
@@ -1286,7 +1287,7 @@ fun RenamePlaylistDialog(vm: PlayerVM, old: String, onDone: () -> Unit, onRename
         confirmButton = {
             TextButton(onClick = {
                 if (vm.renamePlaylist(old, name)) { onRenamed(name.trim()); onDone() } else error = true
-            }) { Text("Save") }
+            }) { Text(stringResource(R.string.t_save)) }
         },
         dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } }
     )
@@ -1301,7 +1302,7 @@ fun AddToPlaylistDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Add to playlist") },
+        title = { Text(stringResource(R.string.t_add_to_playlist)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 320.dp)) {
                 items(vm.playlists, key = { it.name }) { p ->
@@ -1367,7 +1368,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
         return
     }
     if (reordering && d.kind == 2) {
-        Text("Use the arrows to move songs, then tap the check mark.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+        Text(stringResource(R.string.t_use_arrows_hint), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
         LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1676,21 +1677,21 @@ fun QueueDialog(vm: PlayerVM, onDone: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.close)) } },
-        dismissButton = { if (vm.queue.isNotEmpty()) TextButton(onClick = { saving = true }) { Text("Save as playlist") } }
+        dismissButton = { if (vm.queue.isNotEmpty()) TextButton(onClick = { saving = true }) { Text(stringResource(R.string.t_save_as_playlist)) } }
     )
     if (saving) {
         var name by remember { mutableStateOf("") }
         var error by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { saving = false },
-            title = { Text("Save queue as playlist") },
+            title = { Text(stringResource(R.string.t_save_queue_as_playlist)) },
             text = {
                 Column {
                     OutlinedTextField(value = name, onValueChange = { name = it; error = false }, singleLine = true, placeholder = { Text(stringResource(R.string.name)) })
                     if (error) Text(stringResource(R.string.name_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { if (vm.saveQueueAsPlaylist(name)) { saving = false; onDone() } else error = true }) { Text("Save") } },
+            confirmButton = { TextButton(onClick = { if (vm.saveQueueAsPlaylist(name)) { saving = false; onDone() } else error = true }) { Text(stringResource(R.string.t_save)) } },
             dismissButton = { TextButton(onClick = { saving = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }

@@ -221,7 +221,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             ) { vm.setFx("norm", if (it) 1 else 0) }
         }
         Spacer(Modifier.height(16.dp))
-        Text("Auto pause and resume", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Text(stringResource(R.string.t_auto_pause_resume), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         PageCard {
             SwitchRow(
                 stringResource(R.string.pause_unplug), stringResource(R.string.pause_unplug_body),
@@ -239,7 +239,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             if (resumeOn) {
                 Column(Modifier.padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Reconnect within", Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+                        Text(stringResource(R.string.t_reconnect_within), Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
                         Text("$win min", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                     LiveSlider(win, 60, true) { vm.setFx("resume_win", it.coerceAtLeast(1)) }
@@ -254,7 +254,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             ) { vm.setFx("start_bt", if (it) 1 else 0) }
         }
         Spacer(Modifier.height(16.dp))
-        Text("Lock screen", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Text(stringResource(R.string.t_lock_screen), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         PageCard {
             SwitchRow(
                 "Favorite and repeat buttons",
@@ -304,7 +304,7 @@ fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text("Pulse Music", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(4.dp))
-            Text("Your music, offline.", fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
+            Text(stringResource(R.string.t_about_tagline), fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
             Spacer(Modifier.height(2.dp))
             Text(stringResource(R.string.version_fmt, version ?: ""), fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f))
         }
@@ -322,7 +322,7 @@ fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         PageCard {
-            Text("Privacy", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            Text(stringResource(R.string.t_privacy), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
             Text(
                 stringResource(R.string.about_privacy),
                 color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)

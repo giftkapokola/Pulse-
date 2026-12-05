@@ -296,7 +296,7 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_settings), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             SectionTitle("Music")
@@ -351,7 +351,7 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
     if (upd != 0) {
         AlertDialog(
             onDismissRequest = { upd = 0 },
-            title = { Text("Updates") },
+            title = { Text(stringResource(R.string.t_updates)) },
             text = {
                 Text(
                     when (upd) {
@@ -363,10 +363,10 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
                 )
             },
             confirmButton = {
-                if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text("Download") }
-                else TextButton(onClick = { upd = 0 }) { Text("OK") }
+                if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text(stringResource(R.string.t_download)) }
+                else TextButton(onClick = { upd = 0 }) { Text(stringResource(R.string.t_ok)) }
             },
-            dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text("Later") } }
+            dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text(stringResource(R.string.t_later)) } }
         )
     }
 }
@@ -405,7 +405,7 @@ private fun LyricsDownloadRow(vm: PlayerVM) {
         Icon(Icons.Filled.Refresh, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text("Download lyrics for all songs", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
             Text(
                 if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
                 fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f)
@@ -446,7 +446,7 @@ private fun FollowPage(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Follow us", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_follow_us), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
             MenuCard {
@@ -496,13 +496,13 @@ private fun QuotesPage(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Quotes", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_quotes), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Daily quote notification", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                    Text("The quote of the day from QuotesNova, at the time you choose.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                    Text(stringResource(R.string.t_daily_quote_notif), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(stringResource(R.string.t_daily_quote_notif_sub), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
                 }
                 Switch(
                     checked = notify,
@@ -527,14 +527,14 @@ private fun QuotesPage(onBack: () -> Unit) {
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Time", Modifier.weight(1f), fontSize = 17.sp, color = Color.White)
+                Text(stringResource(R.string.t_time), Modifier.weight(1f), fontSize = 17.sp, color = Color.White)
                 Text(String.format("%02d:%02d", hour, minute), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Quote on the player screen", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                    Text("Shows today's quote under the song name.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                    Text(stringResource(R.string.t_quote_on_player), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(stringResource(R.string.t_quote_on_player_sub), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
                 }
                 Switch(
                     checked = onPlayer,
@@ -571,8 +571,8 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Colors from the cover", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                    Text("Tint the header with the color of the song that is playing.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                    Text(stringResource(R.string.t_colors_from_cover), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(stringResource(R.string.t_colors_from_cover_sub), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
                 }
                 Switch(
                     checked = vm.coverHeader, onCheckedChange = { vm.chooseCoverHeader(it) },
@@ -592,7 +592,7 @@ private fun StylePage(vm: PlayerVM, onBack: () -> Unit) {
                     enabled = !downloading, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
                 ) { Text(if (downloading) "Downloading..." else "Get online themes", color = Color.White, fontSize = 13.sp) }
-                Button(onClick = { creating = true }, modifier = Modifier.weight(1f)) { Text("Make your own", fontSize = 13.sp) }
+                Button(onClick = { creating = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.t_make_your_own), fontSize = 13.sp) }
             }
             if (themeMsg.isNotEmpty()) Text(themeMsg, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
             Spacer(Modifier.height(10.dp))
@@ -671,7 +671,7 @@ private fun MinDurationPage(vm: PlayerVM, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Hide short songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_hide_short), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Text(
             "Songs shorter than this are hidden from all lists. Your files are not touched.",
@@ -727,7 +727,7 @@ private fun BackupPage(vm: PlayerVM, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Backup and restore", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_backup_restore), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Text(
             "Saves your playlists, song fixes, play counts, favorites and history in one file. Restoring replaces what is on this phone now. Custom cover pictures are not included.",
@@ -735,10 +735,10 @@ private fun BackupPage(vm: PlayerVM, onBack: () -> Unit) {
         )
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { export.launch("pulse-backup.json") }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = PulsePink)) {
-                Text("Save backup file", color = Color.White)
+                Text(stringResource(R.string.t_save_backup_file), color = Color.White)
             }
             Button(onClick = { import.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Restore from file")
+                Text(stringResource(R.string.t_restore_from_file))
             }
             if (message.isNotEmpty()) Text(message, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
         }
@@ -757,11 +757,11 @@ private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Listening stats", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(stringResource(R.string.t_listening_stats), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCard).padding(18.dp)) {
-                Text("Last 7 days", fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f))
+                Text(stringResource(R.string.t_last_7_days), fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f))
                 Text(playingTime(weekTotal), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth().height(130.dp), verticalAlignment = Alignment.Bottom) {
@@ -775,9 +775,9 @@ private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("Top songs", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.t_top_songs), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(6.dp))
-            if (topSongs.isEmpty()) Text("Play some music and it will show up here.", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
+            if (topSongs.isEmpty()) Text(stringResource(R.string.t_play_some_music), color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp)
             topSongs.forEachIndexed { i, s ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1}", Modifier.width(26.dp), color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
@@ -791,7 +791,7 @@ private fun StatsPage(vm: PlayerVM, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("Top artists", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.t_top_artists), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.height(6.dp))
             topArtists.forEachIndexed { i, (name, n) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -826,7 +826,7 @@ private fun CreateThemeDialog(vm: PlayerVM, onDone: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Make your own theme") },
+        title = { Text(stringResource(R.string.t_make_own_theme)) },
         text = {
             Column {
                 Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(full())))
@@ -839,7 +839,7 @@ private fun CreateThemeDialog(vm: PlayerVM, onDone: () -> Unit) {
                                 .clickable { slot = i }
                         )
                     }
-                    Text("tap a circle, then a color", fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
+                    Text(stringResource(R.string.t_tap_circle_color), fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
                 }
                 Spacer(Modifier.height(10.dp))
                 SwatchColors.chunked(6).forEach { row ->
@@ -851,14 +851,14 @@ private fun CreateThemeDialog(vm: PlayerVM, onDone: () -> Unit) {
                     }
                 }
                 androidx.compose.material3.OutlinedTextField(
-                    value = name, onValueChange = { name = it; error = "" }, singleLine = true, placeholder = { Text("Theme name") }
+                    value = name, onValueChange = { name = it; error = "" }, singleLine = true, placeholder = { Text(stringResource(R.string.t_theme_name)) }
                 )
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (vm.createTheme(name, full())) onDone() else error = "Enter a name that is not used yet." }) { Text("Save") }
+            TextButton(onClick = { if (vm.createTheme(name, full())) onDone() else error = "Enter a name that is not used yet." }) { Text(stringResource(R.string.t_save)) }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.t_cancel)) } }
     )
 }

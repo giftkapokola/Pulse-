@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -321,8 +322,8 @@ private fun PlayerStyleTab(ctx: Context) {
     PageCard {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Waveform", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("A live wave of the music over the player.", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                Text(stringResource(R.string.t_waveform), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.t_waveform_sub), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
             }
             Switch(
                 checked = PersonalizeState.waveform,
@@ -392,7 +393,7 @@ private fun StylePreview(id: String, selected: Boolean) {
 @Composable
 private fun WidgetTab(ctx: Context) {
     var msg by remember { mutableStateOf("") }
-    Text("Pick a look for the home-screen player widget.", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+    Text(stringResource(R.string.t_widget_look), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
     WIDGET_STYLES.forEachIndexed { i, w ->
         val on = PersonalizeState.widgetStyle == i
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -430,7 +431,7 @@ private fun WidgetTab(ctx: Context) {
             }
         }.padding(vertical = 13.dp),
         contentAlignment = Alignment.Center
-    ) { Text("Add to home screen", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(stringResource(R.string.t_add_home_screen), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
     if (msg.isNotEmpty()) Text(msg, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
 }
 
@@ -438,7 +439,7 @@ private fun WidgetTab(ctx: Context) {
 private fun AppIconTab(ctx: Context) {
     var current by remember { mutableStateOf(currentAppIcon(ctx)) }
     var changed by remember { mutableStateOf(false) }
-    Text("Change the icon on your home screen and app drawer.", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 14.dp))
+    Text(stringResource(R.string.t_change_icon_sub), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 14.dp))
     APP_ICONS.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { ic ->

@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -402,7 +403,7 @@ fun DrivePage(vm: PlayerVM, onBack: (() -> Unit)? = null) {
         }
         Spacer(Modifier.height(12.dp))
         if (!connected) {
-            Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) { Text("Connect Google Drive") }
+            Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.t_connect_drive)) }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = {
@@ -414,9 +415,9 @@ fun DrivePage(vm: PlayerVM, onBack: (() -> Unit)? = null) {
                             if (t == null) { connected = false; status = "Please sign in again." } else pickerToken = t
                         }
                     }
-                }, enabled = !busy) { Text("Add songs from Drive") }
-                TextButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy) { Text("Upload") }
-                TextButton(onClick = { load() }, enabled = !busy) { Text("Refresh") }
+                }, enabled = !busy) { Text(stringResource(R.string.t_add_from_drive)) }
+                TextButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy) { Text(stringResource(R.string.t_upload)) }
+                TextButton(onClick = { load() }, enabled = !busy) { Text(stringResource(R.string.t_refresh)) }
                 TextButton(onClick = {
                     sp.edit().putBoolean("on", false).putBoolean("v3", false).remove("folder").apply()
                     connected = false
@@ -424,7 +425,7 @@ fun DrivePage(vm: PlayerVM, onBack: (() -> Unit)? = null) {
                     picked = emptyList()
                     PickedStore.save(sp, emptyList())
                     status = ""
-                }) { Text("Disconnect") }
+                }) { Text(stringResource(R.string.t_disconnect)) }
             }
         }
         if (busy) {
