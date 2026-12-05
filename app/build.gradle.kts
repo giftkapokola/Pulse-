@@ -80,6 +80,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("io.coil-kt:coil-compose:2.6.0")
+    // optional Google Drive sign-in (drive.file permission only)
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
     // writes tags (title, artist, cover...) into the music files
     implementation("com.github.AdrienPoupa:jaudiotagger:2.2.3")
 }
