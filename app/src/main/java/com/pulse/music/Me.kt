@@ -174,29 +174,37 @@ private fun playingTime(ms: Long): String {
     return if (h > 0) "${h}h ${m}min" else "${m}min"
 }
 
+/** Pages opened from Settings go back to Settings, everything else goes back to Me. */
+private val SETTINGS_SUBPAGES = setOf(1, 4, 5, 8, 10, 11, 12, 13, 14, 15, 16, 17)
+private fun backTarget(page: Int) = if (page in SETTINGS_SUBPAGES) 19 else 0
+
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
-    // 0 = Me, 1 = settings, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs, 9 = backup, 10 = stats
+    // 0 = Me, 1 = playback, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs,
+    // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
+    // 18 = account, 19 = settings
     var page by rememberSaveable { mutableIntStateOf(0) }
-    BackHandler(enabled = page != 0) { page = 0 }
+    BackHandler(enabled = page != 0) { page = backTarget(page) }
     when (page) {
-        1 -> PlaybackSettingsPage(vm) { page = 0 }
+        1 -> PlaybackSettingsPage(vm) { page = backTarget(1) }
         2 -> EqualizerPage(vm) { page = 0 }
         3 -> AboutPage(vm) { page = 0 }
-        4 -> LanguagePage(vm) { page = 0 }
-        5 -> SleepTimerPage(vm, vm.sleepActive()) { page = 0 }
+        4 -> LanguagePage(vm) { page = backTarget(4) }
+        5 -> SleepTimerPage(vm, vm.sleepActive()) { page = backTarget(5) }
         6 -> StylePage(vm) { page = 0 }
         7 -> ScanPage(vm) { page = 0 }
-        8 -> MinDurationPage(vm) { page = 0 }
+        8 -> MinDurationPage(vm) { page = backTarget(8) }
         9 -> BackupPage(vm) { page = 0 }
-        10 -> StatsPage(vm) { page = 0 }
-        11 -> QuotesPage { page = 0 }
-        12 -> QuotesNovaSitePage { page = 0 }
-        13 -> FollowPage { page = 0 }
-        14 -> ReplayPage(vm) { page = 0 }
-        15 -> FontPage(vm) { page = 0 }
-        16 -> AppearancePage(vm) { page = 0 }
-        17 -> DrivePage(vm) { page = 0 }
+        10 -> StatsPage(vm) { page = backTarget(10) }
+        11 -> QuotesPage { page = backTarget(11) }
+        12 -> QuotesNovaSitePage { page = backTarget(12) }
+        13 -> FollowPage { page = backTarget(13) }
+        14 -> ReplayPage(vm) { page = backTarget(14) }
+        15 -> FontPage(vm) { page = backTarget(15) }
+        16 -> AppearancePage(vm) { page = backTarget(16) }
+        17 -> DrivePage(vm) { page = backTarget(17) }
+        18 -> AccountPage(vm, onBackup = { page = 9 }) { page = 0 }
+        19 -> SettingsHubPage(onOpen = { page = it }) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -205,29 +213,40 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
 private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
     val ctx = LocalContext.current
     val (wash, fade) = headerBrushes(vm.style)
-    val scope = rememberCoroutineScope()
-    var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
+    AccountState.ensureLoaded(ctx.applicationContext)
+    val acct = AccountState.profile
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // gradient top: back, avatar, name
+        // gradient top: back, avatar, name (tap to open the account)
         Column(Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                 Text(stringResource(R.string.me), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(60.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+            Row(
+                Modifier.fillMaxWidth().clickable { openPage(18) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AccountAvatar(acct, 64.dp, Modifier.border(2.dp, Color.White, CircleShape))
                 Spacer(Modifier.width(14.dp))
-                Column {
-                    Text("Pulse Music", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (acct.signedIn) acct.name else "Sign in",
+                        fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                     Spacer(Modifier.height(2.dp))
-                    Text(stringResource(R.string.songs_on_phone, vm.songs.size), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        if (acct.signedIn) acct.email.ifEmpty { stringResource(R.string.songs_on_phone, vm.songs.size) }
+                        else "Add your name and photo",
+                        fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.8f))
             }
         }
+        Spacer(Modifier.height(16.dp))
 
         // playing time card
         Column(
@@ -251,77 +270,102 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
-        // menu, in groups
-        SectionTitle("Music")
+        // one short menu: everything else lives under Settings
         MenuCard {
-            MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { openPage(1) }
-            MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { openPage(5) }
-            MenuRow("Hide short songs", Icons.Filled.Timer) { openPage(8) }
+            MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
-            MenuRow("Backup and restore", Icons.Filled.Build) { openPage(9) }
-            MenuRow("Google Drive (optional)", Icons.Filled.Language) { openPage(17) }
-        }
-        SectionTitle("Your listening")
-        MenuCard {
-            MenuRow("Pulse Replay", Icons.Filled.Star) { openPage(14) }
-            MenuRow("Listening stats", Icons.Filled.Equalizer) { openPage(10) }
-        }
-        SectionTitle("Quotes")
-        MenuCard {
-            MenuRow("Daily quote and widget", Icons.Filled.Notifications) { openPage(11) }
-            MenuRow("QuotesNova website", Icons.Filled.Language) { openPage(12) }
-        }
-        SectionTitle("Connect")
-        MenuCard {
-            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
-            MenuRow("Share the app", Icons.Filled.Share) { shareApp(ctx) }
-            MenuRow("Send feedback", Icons.Filled.Email) { sendFeedback(ctx) }
-        }
-        SectionTitle("App")
-        MenuCard {
-            MenuRow(stringResource(R.string.language), Icons.Filled.Language) { openPage(4) }
-            MenuRow("Dark theme", Icons.Filled.Bedtime) { openPage(16) }
-            MenuRow("Font", Icons.Filled.Checkroom) { openPage(15) }
-            MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-            }
-            MenuRow("Check for updates", Icons.Filled.Refresh) {
-                upd = 1
-                scope.launch {
-                    val latest = latestBuild()
-                    upd = when {
-                        latest == null -> 4
-                        latest > currentBuild(ctx) -> 3
-                        else -> 2
-                    }
-                }
-            }
+            MenuRow("Backup and restore", Icons.Filled.Refresh) { openPage(9) }
+            MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
+            MenuRow("Help and feedback", Icons.Filled.Email) { sendFeedback(ctx) }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
-        if (upd != 0) {
-            AlertDialog(
-                onDismissRequest = { upd = 0 },
-                title = { Text("Updates") },
-                text = {
-                    Text(
-                        when (upd) {
-                            1 -> "Checking..."
-                            2 -> "You have the latest version."
-                            3 -> "A new version of Pulse Music is available."
-                            else -> "Could not check. Check your internet connection."
+        Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+/** All the less-used options, grouped, so the Me screen can stay short. */
+@Composable
+private fun SettingsHubPage(onOpen: (Int) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
+
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            SectionTitle("Music")
+            MenuCard {
+                MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { onOpen(1) }
+                MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
+                MenuRow("Hide short songs", Icons.Filled.Timer) { onOpen(8) }
+                MenuRow("Google Drive (optional)", Icons.Filled.Language) { onOpen(17) }
+            }
+            SectionTitle("Your listening")
+            MenuCard {
+                MenuRow("Pulse Replay", Icons.Filled.Star) { onOpen(14) }
+                MenuRow("Listening stats", Icons.Filled.Equalizer) { onOpen(10) }
+            }
+            SectionTitle("Look")
+            MenuCard {
+                MenuRow("Dark theme", Icons.Filled.Bedtime) { onOpen(16) }
+                MenuRow("Font", Icons.Filled.Checkroom) { onOpen(15) }
+                MenuRow(stringResource(R.string.language), Icons.Filled.Language) { onOpen(4) }
+            }
+            SectionTitle("Quotes")
+            MenuCard {
+                MenuRow("Daily quote and widget", Icons.Filled.Notifications) { onOpen(11) }
+                MenuRow("QuotesNova website", Icons.Filled.Language) { onOpen(12) }
+            }
+            SectionTitle("Community")
+            MenuCard {
+                MenuRow("Follow us", Icons.Filled.Favorite) { onOpen(13) }
+            }
+            SectionTitle("App")
+            MenuCard {
+                MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+                }
+                MenuRow("Check for updates", Icons.Filled.Refresh) {
+                    upd = 1
+                    scope.launch {
+                        val latest = latestBuild()
+                        upd = when {
+                            latest == null -> 4
+                            latest > currentBuild(ctx) -> 3
+                            else -> 2
                         }
-                    )
-                },
-                confirmButton = {
-                    if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text("Download") }
-                    else TextButton(onClick = { upd = 0 }) { Text("OK") }
-                },
-                dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text("Later") } }
-            )
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
-
+    if (upd != 0) {
+        AlertDialog(
+            onDismissRequest = { upd = 0 },
+            title = { Text("Updates") },
+            text = {
+                Text(
+                    when (upd) {
+                        1 -> "Checking..."
+                        2 -> "You have the latest version."
+                        3 -> "A new version of Pulse Music is available."
+                        else -> "Could not check. Check your internet connection."
+                    }
+                )
+            },
+            confirmButton = {
+                if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text("Download") }
+                else TextButton(onClick = { upd = 0 }) { Text("OK") }
+            },
+            dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text("Later") } }
+        )
+    }
 }
 
 @Composable
