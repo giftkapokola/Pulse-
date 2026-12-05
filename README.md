@@ -54,3 +54,21 @@ Licenses: Inter, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief and Poppin
 
 ## Dark theme
 Me > Dark theme: AMOLED black (default), Dark (soft grey) or Midnight blue. Applies instantly and is remembered. Looks are defined in `Appearance.kt`.
+
+## Accounts (profile)
+Me > tap your name at the top. Create a profile on the phone (name + photo) or "Continue with Google" (fills in name, email, photo).
+Stored on the phone only (`Account.kt`). Sign out removes the profile, never the music, playlists or backups.
+Google sign-in uses the same Android OAuth client as Google Drive (package name + signing key), no extra setup.
+
+## Fix songs
+Auto-fix now asks Deezer first, then MusicBrainz, then iTunes (`SongFix.kt`), accepts a longer length difference when the
+artist is known and the title is identical, and also checks songs whose album is just a folder name (Download, WhatsApp Audio...).
+`LOGIC_VERSION` was raised to 4, so every song gets one more automatic try after updating.
+
+## Me screen
+Me shows one short menu. Everything else is under Me > Settings (`SettingsHubPage` in `Me.kt`).
+
+## Sound effects, skip buttons, covers
+- Equalizer > **Sound effects**: 15 one-tap looks (Spatial, HiFi, Studio, Live Concert, Bass...) that set the equalizer, bass, surround and reverb together (`SoundEffects.kt`).
+- Player: back / forward 10 seconds buttons next to the time.
+- **Cover pass** (`Covers.kt`): after Auto-fix, songs with correct title and artist but no cover get one from Deezer. Text is never changed.
