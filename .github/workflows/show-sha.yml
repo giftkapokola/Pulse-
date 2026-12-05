@@ -1,0 +1,25 @@
+name: Show signing SHA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sha:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print SHA-1 and SHA-256 of the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          keytool -list -v -keystore release.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" \
+            | grep -E "SHA1:|SHA256:" | tee sha.txt
+          {
+            echo "### Signing certificate fingerprints"
+            echo '```'
+            cat sha.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f release.jks
