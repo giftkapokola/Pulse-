@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -209,7 +210,7 @@ private fun fmtOnline(ms: Long): String {
 }
 
 @Composable
-fun OnlineTab(vm: PlayerVM) {
+fun AudiusSection(vm: PlayerVM) {
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf(OnlineStore.query) }
     val tracks = OnlineStore.tracks
@@ -285,5 +286,27 @@ fun OnlineTab(vm: PlayerVM) {
                 }
             }
         }
+    }
+}
+
+/** The Online tab: pick a source. Audius plays inside Pulse; YouTube opens in YouTube. */
+@Composable
+fun OnlineTab(vm: PlayerVM) {
+    var source by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Audius", "YouTube").forEachIndexed { i, name ->
+                val sel = source == i
+                Text(
+                    name, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(if (sel) PulsePink else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { source = i }
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
+        }
+        if (source == 0) AudiusSection(vm) else YouTubeSection()
     }
 }
