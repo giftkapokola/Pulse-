@@ -252,16 +252,6 @@ jobs:
           cp "${{ steps.proj.outputs.dir }}"/app/build/outputs/bundle/release/*.aab PulseMusic.aab
           ls -la PulseMusic.apk PulseMusic.aab
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PulseMusic-release-apk
-          path: PulseMusic.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PulseMusic-release-aab
-          path: PulseMusic.aab
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
