@@ -52,18 +52,19 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Google Drive, optional. Only the "drive.file" permission is requested: Pulse can see the files it
- * created itself (the "Pulse Music" folder in the user's own Drive), nothing else.
+ * Google Drive, optional. "drive.readonly" lets Pulse list and stream the music already in the user's Drive;
+ * "drive.file" lets it upload into its own "Pulse Music" folder. Pulse never edits or deletes other files.
  * The Android OAuth client is matched by package name + signing key, so no client id is needed in code.
  */
 object DriveAuth {
-    private const val SCOPE = "https://www.googleapis.com/auth/drive.file"
+    private const val SCOPE_FILE = "https://www.googleapis.com/auth/drive.file"
+    private const val SCOPE_READ = "https://www.googleapis.com/auth/drive.readonly"
 
     @Volatile private var token: String? = null
     @Volatile private var tokenAt = 0L
 
     fun request(): AuthorizationRequest =
-        AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
+        AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE_FILE), Scope(SCOPE_READ))).build()
 
     fun accept(r: AuthorizationResult) {
         token = r.accessToken
@@ -138,11 +139,12 @@ object DriveApi {
         return id
     }
 
-    fun list(token: String, folderId: String): List<DriveFile> {
+    /** Every audio file in the user's Drive (not in the bin). */
+    fun list(token: String): List<DriveFile> {
         val out = ArrayList<DriveFile>()
         var page: String? = null
         do {
-            val q = "'$folderId' in parents and trashed=false and mimeType contains 'audio/'"
+            val q = "trashed=false and mimeType contains 'audio/'"
             var url = "$API?q=${enc(q)}&fields=${enc("nextPageToken,files(id,name,size)")}&pageSize=200&orderBy=name"
             if (page != null) url += "&pageToken=" + enc(page)
             val j = get(url, token)
@@ -192,7 +194,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sp = remember { ctx.applicationContext.getSharedPreferences("pulse_drive", Context.MODE_PRIVATE) }
-    var connected by remember { mutableStateOf(sp.getBoolean("on", false)) }
+    var connected by remember { mutableStateOf(sp.getBoolean("on", false) && sp.getBoolean("ro", false)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var files by remember { mutableStateOf<List<DriveFile>>(emptyList()) }
@@ -204,10 +206,11 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
             try {
                 files = withContext(Dispatchers.IO) {
                     val t = DriveAuth.blocking(ctx) ?: throw IllegalStateException("Please sign in again.")
-                    DriveApi.list(t, DriveApi.folder(t, sp))
+                    DriveApi.list(t)
                 }
-                if (files.isEmpty()) status = "No songs in your Drive yet. Upload some from this phone."
+                if (files.isEmpty()) status = "No audio files found in your Drive."
             } catch (e: Exception) {
+                if (e.message == "Please sign in again.") connected = false
                 status = e.message ?: "Could not load your Drive."
             }
             busy = false
@@ -217,7 +220,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
     val signInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         try {
             DriveAuth.accept(Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data))
-            sp.edit().putBoolean("on", true).apply()
+            sp.edit().putBoolean("on", true).putBoolean("ro", true).apply()
             connected = true
             load()
         } catch (e: Exception) {
@@ -234,7 +237,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
                     signInLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                 } else {
                     DriveAuth.accept(r)
-                    sp.edit().putBoolean("on", true).apply()
+                    sp.edit().putBoolean("on", true).putBoolean("ro", true).apply()
                     connected = true
                     load()
                 }
@@ -267,8 +270,8 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
     PageFrame(vm, "Google Drive", onBack) {
         PageCard {
             Text(
-                "Optional. Connect your own Google account to keep songs in your own Drive and play them from there. " +
-                    "Pulse only sees the \"Pulse Music\" folder it creates. Local music keeps working without this.",
+                "Optional. Connect your own Google account to play the music already in your Drive. " +
+                    "Pulse only reads audio files (and uploads into a \"Pulse Music\" folder if you choose). Local music keeps working without this.",
                 color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp)
             )
         }
@@ -280,7 +283,7 @@ fun DrivePage(vm: PlayerVM, onBack: () -> Unit) {
                 Button(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !busy) { Text("Upload songs") }
                 TextButton(onClick = { load() }, enabled = !busy) { Text("Refresh") }
                 TextButton(onClick = {
-                    sp.edit().putBoolean("on", false).remove("folder").apply()
+                    sp.edit().putBoolean("on", false).putBoolean("ro", false).remove("folder").apply()
                     connected = false
                     files = emptyList()
                     status = ""
