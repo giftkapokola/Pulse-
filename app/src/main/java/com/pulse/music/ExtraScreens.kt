@@ -357,8 +357,8 @@ private val ReverbNames = listOf(R.string.off, R.string.rev_small, R.string.rev_
 
 @Composable
 private fun EqTabs(tab: Int, onTab: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) {
-        listOf(stringResource(R.string.equalizer), stringResource(R.string.eq_effects), stringResource(R.string.eq_presets)).forEachIndexed { i, label ->
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 10.dp)) {
+        listOf(stringResource(R.string.equalizer), "Sound effects", stringResource(R.string.eq_effects), stringResource(R.string.eq_presets)).forEachIndexed { i, label ->
             Column(Modifier.clickable { onTab(i) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, color = if (tab == i) PulsePink else Color.Gray, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
@@ -492,7 +492,9 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
     PageFrame(vm, stringResource(R.string.equalizer), onBack) {
         EqTabs(tab) { tab = it }
 
-        if (tab == 0) {
+        if (tab == 1) {
+            SoundEffectsList(vm, bands, minL, maxL)
+        } else if (tab == 0) {
             if (!eqReady) {
                 PageCard { Text(stringResource(R.string.eq_unavailable), color = Color.Gray, modifier = Modifier.padding(vertical = 16.dp)) }
             } else {
@@ -537,7 +539,7 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
                 }
                 if (!on) Text(stringResource(R.string.turn_on_apply), color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
             }
-        } else if (tab == 1) {
+        } else if (tab == 2) {
             PageCard {
                 FxSlider(
                     stringResource(R.string.bass_boost), stringResource(R.string.bass_body),
@@ -610,7 +612,7 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
 
     if (saving) {
         SavePresetDialog(
-            onSave = { name -> vm.saveCustomPreset(name, levels?.toList() ?: emptyList()); saving = false; tab = 2 },
+            onSave = { name -> vm.saveCustomPreset(name, levels?.toList() ?: emptyList()); saving = false; tab = 3 },
             onDismiss = { saving = false }
         )
     }

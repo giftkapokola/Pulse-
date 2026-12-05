@@ -321,6 +321,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 if (cur.fixKey.isNotEmpty()) return@run // you edited it meanwhile
                 fixSong(cur, m.title, m.artist, m.album.ifEmpty { cur.album }, art)
             }
+            // covers only: keeps the text as it is and fills in missing pictures
+            AutoCovers.run(app, songs) { song, art ->
+                val cur = byId[song.id] ?: return@run
+                if (cur.artOverride.isNotEmpty()) return@run // you picked one meanwhile
+                fixSong(cur, cur.title, cur.artist, cur.album, art)
+            }
             AutoLyrics.run(app, songs) { key -> markLyrics(key) }
         }
     }

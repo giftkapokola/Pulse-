@@ -137,6 +137,8 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1502,8 +1504,17 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     onValueChangeFinished = { vm.seekTo(dragValue.toLong()); position = dragValue.toLong(); dragging = false },
                     valueRange = 0f..max, colors = androidx.compose.material3.SliderDefaults.colors(
                         thumbColor = PulsePink, activeTrackColor = PulsePink, inactiveTrackColor = Color.White.copy(alpha = .3f)))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(fmt(shown.toLong()), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { val t = (position - 10000L).coerceAtLeast(0L); vm.seekTo(t); position = t }) {
+                            Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White.copy(alpha = .85f))
+                        }
+                        IconButton(onClick = {
+                            val t = if (duration > 0) (position + 10000L).coerceAtMost(duration) else position + 10000L
+                            vm.seekTo(t); position = t
+                        }) { Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White.copy(alpha = .85f)) }
+                    }
                     Text(fmt(duration), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
                 }
                 AbLoopBar(vm, position)

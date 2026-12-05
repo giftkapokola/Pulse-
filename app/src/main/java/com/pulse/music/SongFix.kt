@@ -461,7 +461,7 @@ object AutoFix {
         return out.filter { it.second.isNotBlank() }
     }
 
-    private fun pick(list: List<SongMatch>, title: String, artist: String, durMs: Long): SongMatch? {
+    internal fun pick(list: List<SongMatch>, title: String, artist: String, durMs: Long): SongMatch? {
         val scored = list.mapNotNull { m ->
             if (m.artist.isBlank()) return@mapNotNull null
             val ts = sim(m.title, title)
