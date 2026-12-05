@@ -265,6 +265,10 @@ fun DrivePickerDialog(token: String, onPicked: (List<DriveFile>) -> Unit, onClos
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
+                        // Google's picker lives in an iframe and needs cookies to work inside a web view
+                        val cm = android.webkit.CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(this, true)
                         webViewClient = android.webkit.WebViewClient()
                         addJavascriptInterface(PickerBridge(
                             onDone = { json ->
