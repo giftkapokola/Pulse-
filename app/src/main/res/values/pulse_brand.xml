@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="pulse_icon_bg">#121212</color>
+    <color name="icon_bg_pink">#FF2D78</color>
+    <color name="icon_bg_purple">#7A3FD0</color>
+    <color name="icon_bg_blue">#2F6BFF</color>
+    <color name="icon_bg_green">#1FAE6B</color>
+    <color name="icon_bg_sunset">#FF7A3D</color>
     <style name="Theme.Pulse.Starting" parent="Theme.Pulse">
         <item name="android:windowBackground">#121212</item>
     </style>
