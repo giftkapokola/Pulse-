@@ -230,6 +230,8 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ steps.proj.outputs.dir }}
+        env:
+          AUDIUS_API_KEY: ${{ secrets.AUDIUS_API_KEY }}
         run: |
           set -o pipefail
           gradle assembleRelease bundleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
