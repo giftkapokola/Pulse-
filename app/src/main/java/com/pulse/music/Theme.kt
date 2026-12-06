@@ -4,6 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -54,11 +58,18 @@ private fun pulseScheme(l: DarkLook) = darkColorScheme(
 
 @Composable
 fun PulseTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = pulseScheme(ThemeMode.look),
-        typography = Typography().withFont(FontStore.family),
-        content = content
-    )
+    val base = LocalDensity.current
+    val fontId = FontStore.current
+    val typography = remember(fontId) { Typography().withFont(FontStore.family) }
+    // Text size from Me > Font, on top of the phone's own font size setting
+    val density = Density(base.density, base.fontScale * FontStore.scale)
+    CompositionLocalProvider(LocalDensity provides density) {
+        MaterialTheme(
+            colorScheme = pulseScheme(ThemeMode.look),
+            typography = typography,
+            content = content
+        )
+    }
 }
 
 // ---- header looks (Style Center) -----------------------------------------------------------------------

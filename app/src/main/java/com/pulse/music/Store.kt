@@ -82,6 +82,9 @@ class Prefs(ctx: Context) {
     var fontId: String
         get() = sp.getString("font_id", "inter") ?: "inter"
         set(v) { sp.edit().putString("font_id", v).apply() }
+    var textScale: Float
+        get() = sp.getFloat("text_scale", 1f)
+        set(v) { sp.edit().putFloat("text_scale", v).apply() }
     var playerStyle: String
         get() = sp.getString("player_style", "cover") ?: "cover"
         set(v) { sp.edit().putString("player_style", v).apply() }
