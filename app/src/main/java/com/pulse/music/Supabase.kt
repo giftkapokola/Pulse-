@@ -29,7 +29,7 @@ object SupabaseConfig {
     const val KEY = "sb_publishable_TjL4JmJ3Bg91ZfPp3106Fg_FhPcBAC3"
 
     /** The *Web application* OAuth client ID from Google Cloud (ends with .apps.googleusercontent.com). */
-    const val GOOGLE_WEB_CLIENT_ID = "769756462195-tvdvqgc7fm41f7v1l4oojksbrivrsjll.apps.googleusercontent.com"
+    const val GOOGLE_WEB_CLIENT_ID = "733792999495-fi1ckfagokhjb0ftnl2ff0p05oi8glpq.apps.googleusercontent.com"
 }
 
 /** Outcome of an account action. [error] is a message that is safe to show to the person. */
@@ -123,11 +123,18 @@ object SupabaseAuth {
         )
     }
 
+    /** Used by the classic Google sign-in (no nonce). Trades Google's ID token for a Pulse session. */
+    suspend fun completeGoogle(ctx: Context, idToken: String, email: String, name: String, photoUrl: String): GoogleResult {
+        val r = withContext(Dispatchers.IO) { exchangeGoogle(ctx, idToken, "", email) }
+        if (!r.ok) return GoogleResult(false, r.error)
+        return GoogleResult(true, name = name, email = email, photoUrl = photoUrl)
+    }
+
     /** Blocks. */
     private fun exchangeGoogle(ctx: Context, idToken: String, rawNonce: String, mail: String): AuthResult = guard {
         val r = call(
             "POST", "/auth/v1/token?grant_type=id_token",
-            JSONObject().put("provider", "google").put("id_token", idToken).put("nonce", rawNonce)
+            JSONObject().put("provider", "google").put("id_token", idToken).also { if (rawNonce.isNotBlank()) it.put("nonce", rawNonce) }
         )
         if (r.status !in 200..299) return@guard fail(r)
         if (storeSession(ctx, parse(r.body), mail)) AuthResult(true) else AuthResult(false, "Could not start your session.")

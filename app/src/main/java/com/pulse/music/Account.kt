@@ -49,6 +49,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -187,12 +191,8 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
         if (!SupabaseAuth.signedIn && AccountState.profile.cloud) AccountState.signOut(app)
     }
 
-    fun google() {
+    fun finishGoogle(g: GoogleResult) {
         scope.launch {
-            busy = true
-            status = ""
-            info = ""
-            val g = SupabaseAuth.signInWithGoogle(ctx)
             if (!g.ok) {
                 status = g.error
             } else {
@@ -206,6 +206,58 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 photoField = AccountState.profile.photo
                 editing = false
             }
+            busy = false
+        }
+    }
+
+    // Classic Google sign-in: reports a clear numeric error code instead of a vague "cancelled".
+    val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        try {
+            val acct = GoogleSignIn.getSignedInAccountFromIntent(res.data).getResult(ApiException::class.java)
+            val token = acct.idToken
+            if (token.isNullOrBlank()) {
+                status = "Google gave no ID token. Check the Web client ID in Supabase.kt."
+                busy = false
+            } else {
+                scope.launch {
+                    val g = SupabaseAuth.completeGoogle(app, token, acct.email.orEmpty(), acct.displayName.orEmpty(), acct.photoUrl?.toString().orEmpty())
+                    finishGoogle(g)
+                }
+            }
+        } catch (e: ApiException) {
+            val hint = when (e.statusCode) {
+                10 -> " DEVELOPER_ERROR: the Android OAuth client (package + SHA-1) or Web client ID does not match this app."
+                12500 -> " Sign-in failed: check the OAuth consent screen (support email, branding) and Google Play services."
+                12501 -> " The account chooser was closed."
+                12502 -> " Sign-in already in progress."
+                7 -> " Network error."
+                else -> ""
+            }
+            android.util.Log.e("PulseAuth", "Google sign-in ApiException " + e.statusCode, e)
+            status = "Google sign-in failed (code " + e.statusCode + ": " + CommonStatusCodes.getStatusCodeString(e.statusCode) + ")." + hint
+            busy = false
+        } catch (e: Exception) {
+            android.util.Log.e("PulseAuth", "Google sign-in exception", e)
+            status = "Google sign-in failed: " + e.javaClass.simpleName + " " + (e.message ?: "")
+            busy = false
+        }
+    }
+
+    fun google() {
+        busy = true
+        status = ""
+        info = ""
+        try {
+            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(SupabaseConfig.GOOGLE_WEB_CLIENT_ID)
+                .requestEmail()
+                .requestProfile()
+                .build()
+            val client = GoogleSignIn.getClient(ctx, gso)
+            // sign out first so the account chooser always shows
+            client.signOut().addOnCompleteListener { googleLauncher.launch(client.signInIntent) }
+        } catch (e: Exception) {
+            status = "Could not start Google sign-in: " + e.javaClass.simpleName + " " + (e.message ?: "")
             busy = false
         }
     }
