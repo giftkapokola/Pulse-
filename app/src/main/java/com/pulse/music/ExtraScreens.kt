@@ -148,6 +148,11 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
         while (true) { unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName); delay(800) }
     }
 
+    var newSongNotif by remember { mutableStateOf(NewSongSettings.enabled(ctx)) }
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+
     PageFrame(vm, stringResource(R.string.playback_settings), onBack) {
         PageCard {
             Column(Modifier.padding(vertical = 14.dp)) {
@@ -219,6 +224,20 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
                 stringResource(R.string.vol_norm), stringResource(R.string.vol_norm_body),
                 ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
             ) { vm.setFx("norm", if (it) 1 else 0) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
+                stringResource(R.string.t_new_song_notif), stringResource(R.string.t_new_song_notif_sub),
+                newSongNotif
+            ) {
+                newSongNotif = it
+                NewSongSettings.setEnabled(ctx, it)
+                if (it) {
+                    NewSongNotifier.resetBaseline(ctx)
+                    if (android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                NewSongNotifier.schedule(ctx)
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.t_auto_pause_resume), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))

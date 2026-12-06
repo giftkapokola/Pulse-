@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleOpenIntent(intent)
+        NewSongNotifier.schedule(this)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -61,8 +62,14 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) applyNavBar(window.decorView, vm.hideNav)
     }
 
+    override fun onStop() {
+        super.onStop()
+        NewSongNotifier.appVisible = false
+    }
+
     override fun onStart() {
         super.onStart()
+        NewSongNotifier.appVisible = true
         // pick up songs added while the app was away
         if (hasAudioPermission(this)) vm.refresh()
     }

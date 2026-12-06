@@ -102,6 +102,7 @@ class DailyQuoteReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         QuoteReminder.schedule(context.applicationContext)
+        NewSongNotifier.schedule(context.applicationContext)
     }
 }
 
