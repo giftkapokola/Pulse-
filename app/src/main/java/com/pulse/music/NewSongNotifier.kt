@@ -25,6 +25,11 @@ object NewSongSettings {
     /** DATE_ADDED (seconds) of the newest song we have already seen; -1 = not set yet. */
     fun lastSeen(ctx: Context): Long = sp(ctx).getLong("last", -1L)
     fun setLastSeen(ctx: Context, v: Long) { sp(ctx).edit().putLong("last", v).apply() }
+
+    /** For the Check now button: when the background job last ran and what it found. */
+    fun lastRun(ctx: Context): Long = sp(ctx).getLong("run", 0L)
+    fun lastStatus(ctx: Context): String = sp(ctx).getString("status", "") ?: ""
+    fun setRun(ctx: Context, status: String) { sp(ctx).edit().putLong("run", System.currentTimeMillis()).putString("status", status).apply() }
 }
 
 /**
@@ -96,12 +101,13 @@ object NewSongNotifier {
     private fun baseSelection(ctx: Context): String =
         "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${MinDuration.get(ctx) * 1000L}"
 
-    /** Looks for songs added since the last check and shows one notification for them. */
-    fun check(ctx: Context) {
+    /** Looks for songs added since the last check and shows one notification for them. Returns what happened. */
+    fun check(ctx: Context, ignoreVisible: Boolean = false): String {
         val app = ctx.applicationContext
-        if (!NewSongSettings.enabled(app) || !hasAudioPermission(app)) return
+        if (!NewSongSettings.enabled(app)) return "The option is off"
+        if (!hasAudioPermission(app)) return "Pulse has no permission to read your music"
         val last = NewSongSettings.lastSeen(app)
-        if (last < 0) { resetBaseline(app); return }
+        if (last < 0) { resetBaseline(app); return "Started watching, no new songs yet" }
 
         val titles = ArrayList<String>()
         var newest = last
@@ -125,16 +131,21 @@ object NewSongNotifier {
                 }
             }
         } catch (t: Throwable) {
-            return
+            return "Could not read the music library"
         }
-        if (titles.isEmpty()) return
+        if (titles.isEmpty()) return "No new songs found"
         NewSongSettings.setLastSeen(app, newest)
-        if (!appVisible) show(app, titles)
+        if (appVisible && !ignoreVisible) return "Found ${titles.size} new, no notification because Pulse is open"
+        return if (show(app, titles)) "Found ${titles.size} new, notification sent"
+        else "Found ${titles.size} new, but notifications are blocked for Pulse"
     }
 
-    private fun show(ctx: Context, titles: List<String>) {
+    /** For the Send test notification button. */
+    fun showTest(ctx: Context): Boolean = show(ctx.applicationContext, listOf("Test song \u2014 Pulse"))
+
+    private fun show(ctx: Context, titles: List<String>): Boolean {
         val nm = NotificationManagerCompat.from(ctx)
-        if (!nm.areNotificationsEnabled()) return
+        if (!nm.areNotificationsEnabled()) return false
         val channel = NotificationChannel(CHANNEL, ctx.getString(R.string.new_songs_channel), NotificationManager.IMPORTANCE_DEFAULT)
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val open = PendingIntent.getActivity(
@@ -154,7 +165,7 @@ object NewSongNotifier {
             if (titles.size > 5) style.setSummaryText("+" + (titles.size - 5))
             b.setStyle(style)
         }
-        try { nm.notify(NOTIF_ID, b.build()) } catch (e: SecurityException) { }
+        return try { nm.notify(NOTIF_ID, b.build()); true } catch (e: SecurityException) { false }
     }
 }
 
@@ -164,7 +175,7 @@ class NewSongJobService : JobService() {
         val app = applicationContext
         Thread {
             try {
-                NewSongNotifier.check(app)
+                NewSongSettings.setRun(app, NewSongNotifier.check(app))
             } catch (t: Throwable) {
             } finally {
                 jobFinished(params, false)

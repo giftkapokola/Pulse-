@@ -238,6 +238,36 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
                 }
                 NewSongNotifier.schedule(ctx)
             }
+            if (newSongNotif) {
+                HorizontalDivider(color = HairLine)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        val ok = NewSongNotifier.showTest(ctx)
+                        android.widget.Toast.makeText(
+                            ctx,
+                            if (ok) "Test notification sent" else "Notifications are blocked for Pulse. Allow them in Android settings.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }.padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Send test notification", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Test", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                HorizontalDivider(color = HairLine)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        val now = NewSongNotifier.check(ctx, ignoreVisible = true)
+                        val run = NewSongSettings.lastRun(ctx)
+                        val bg = if (run == 0L) "never" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(run)) + " (" + NewSongSettings.lastStatus(ctx) + ")"
+                        android.widget.Toast.makeText(ctx, now + ". Background check last ran: " + bg, android.widget.Toast.LENGTH_LONG).show()
+                    }.padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Check for new songs now", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Check", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.t_auto_pause_resume), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
