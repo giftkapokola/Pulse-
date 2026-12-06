@@ -102,13 +102,15 @@ object SupabaseAuth {
             }
         } catch (e: GetCredentialCancellationException) {
             android.util.Log.e("PulseAuth", "Google sign-in cancelled", e)
-            return GoogleResult(false, "Sign-in was cancelled.")
+            return GoogleResult(false, "Sign-in was cancelled. [" + e.type + "] " + (e.message ?: "no details") + " (If you did not tap cancel, the Android OAuth client / SHA-1 does not match this APK.)")
         } catch (e: NoCredentialException) {
             return GoogleResult(false, "No Google account found on this phone. Add one in Settings, then try again.")
         } catch (e: GetCredentialException) {
-            return GoogleResult(false, "Google sign-in failed: " + (e.message ?: "unknown error"))
+            android.util.Log.e("PulseAuth", "Google sign-in failed", e)
+            return GoogleResult(false, "Google sign-in failed [" + e.type + "]: " + (e.message ?: "unknown error"))
         } catch (e: Exception) {
-            return GoogleResult(false, "Google sign-in failed. Please try again.")
+            android.util.Log.e("PulseAuth", "Google sign-in exception", e)
+            return GoogleResult(false, "Google sign-in failed: " + e.javaClass.simpleName + " " + (e.message ?: ""))
         }
 
         val r = withContext(Dispatchers.IO) { exchangeGoogle(activityCtx, google.idToken, rawNonce, google.id) }
