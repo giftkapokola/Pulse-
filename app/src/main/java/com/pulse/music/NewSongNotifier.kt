@@ -34,6 +34,7 @@ object NewSongSettings {
 object NewSongNotifier {
     private const val CHANNEL = "new_songs"
     private const val JOB_ID = 7301
+    private const val JOB_BACKUP_ID = 7302
     private const val NOTIF_ID = 4002
 
     /** True while Pulse is on screen: the list refreshes itself then, so no notification. */
@@ -51,6 +52,7 @@ object NewSongNotifier {
             val js = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
             if (!NewSongSettings.enabled(app) || !hasAudioPermission(app)) {
                 js.cancel(JOB_ID)
+                js.cancel(JOB_BACKUP_ID)
                 return
             }
             if (NewSongSettings.lastSeen(app) < 0) resetBaseline(app)
@@ -65,6 +67,15 @@ object NewSongNotifier {
                 .setTriggerContentMaxDelay(20000)
                 .build()
             js.schedule(job)
+
+            // Backup: some phones are slow to deliver library-change triggers, so also look every ~15 minutes.
+            if (js.getPendingJob(JOB_BACKUP_ID) == null) {
+                val backup = JobInfo.Builder(JOB_BACKUP_ID, ComponentName(app, NewSongJobService::class.java))
+                    .setPeriodic(15 * 60 * 1000L)
+                    .setPersisted(true)
+                    .build()
+                js.schedule(backup)
+            }
         } catch (t: Throwable) {
         }
     }
@@ -102,8 +113,8 @@ object NewSongNotifier {
                     MediaStore.Audio.Media.ARTIST,
                     MediaStore.Audio.Media.DATE_ADDED
                 ),
-                baseSelection(app) + " AND ${MediaStore.Audio.Media.DATE_ADDED} > ?",
-                arrayOf(last.toString()),
+                baseSelection(app) + " AND ${MediaStore.Audio.Media.DATE_ADDED} > $last",
+                null,
                 "${MediaStore.Audio.Media.DATE_ADDED} ASC"
             )?.use { c ->
                 while (c.moveToNext()) {
@@ -156,8 +167,8 @@ class NewSongJobService : JobService() {
                 NewSongNotifier.check(app)
             } catch (t: Throwable) {
             } finally {
-                NewSongNotifier.schedule(app)
                 jobFinished(params, false)
+                NewSongNotifier.schedule(app)
             }
         }.start()
         return true
