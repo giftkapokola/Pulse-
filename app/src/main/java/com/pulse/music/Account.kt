@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,24 +49,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.Scopes
-import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The person using the app. It lives on this phone: Pulse has no server, so nothing here is uploaded.
+ * The person using the app. The name and photo live on this phone. [cloud] = also signed in to a Pulse account (Google, via Supabase).
  * [google] = the name, email and photo came from "Continue with Google".
  */
-data class Profile(val name: String = "", val email: String = "", val photo: String = "", val google: Boolean = false) {
+data class Profile(val name: String = "", val email: String = "", val photo: String = "", val google: Boolean = false, val cloud: Boolean = false) {
     val signedIn: Boolean get() = name.isNotBlank()
 }
 
@@ -84,7 +78,7 @@ object AccountState {
         val sp = ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
         profile = Profile(
             sp.getString("name", "") ?: "", sp.getString("email", "") ?: "",
-            sp.getString("photo", "") ?: "", sp.getBoolean("google", false)
+            sp.getString("photo", "") ?: "", sp.getBoolean("google", false), sp.getBoolean("cloud", false)
         )
         loaded = true
         return true
@@ -94,7 +88,7 @@ object AccountState {
         val old = profile.photo
         ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
             .putString("name", p.name).putString("email", p.email)
-            .putString("photo", p.photo).putBoolean("google", p.google).apply()
+            .putString("photo", p.photo).putBoolean("google", p.google).putBoolean("cloud", p.cloud).apply()
         profile = p
         loaded = true
         if (old.isNotEmpty() && old != p.photo) deletePhoto(old)
@@ -152,29 +146,6 @@ private fun downloadPhoto(ctx: Context, url: String): String? {
     }
 }
 
-private fun googleRequest(): AuthorizationRequest =
-    AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(Scopes.PROFILE), Scope(Scopes.EMAIL))).build()
-
-/** Reads name, email and picture of the signed-in Google account. Blocks: call off the main thread. */
-private fun fetchGoogleProfile(ctx: Context, token: String): Profile? = try {
-    val c = URL("https://www.googleapis.com/oauth2/v3/userinfo").openConnection() as HttpURLConnection
-    try {
-        c.connectTimeout = 10000
-        c.readTimeout = 10000
-        c.setRequestProperty("Authorization", "Bearer $token")
-        if (c.responseCode != 200) null else {
-            val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-            val email = o.optString("email")
-            val name = o.optString("name").ifBlank { email.substringBefore('@') }
-            if (name.isBlank()) null else Profile(name, email, downloadPhoto(ctx, o.optString("picture")) ?: "", true)
-        }
-    } finally {
-        c.disconnect()
-    }
-} catch (t: Throwable) {
-    null
-}
-
 @Composable
 fun AccountAvatar(p: Profile, size: Dp, modifier: Modifier = Modifier) {
     Box(
@@ -197,53 +168,46 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     AccountState.ensureLoaded(app)
+    SupabaseAuth.ensureLoaded(app)
     val p = AccountState.profile
+    val cloud = SupabaseAuth.signedIn
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
     var nameField by remember { mutableStateOf(p.name) }
     var photoField by remember { mutableStateOf(p.photo) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var info by remember { mutableStateOf("") }
     var confirmOut by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    fun finishGoogle(r: AuthorizationResult) {
-        val token = r.accessToken
-        if (token == null) { status = "Google sign-in failed."; return }
+    // Make sure the saved session is still valid; if the server ended it, drop the "cloud" flag too.
+    LaunchedEffect(Unit) {
+        if (SupabaseAuth.signedIn) withContext(Dispatchers.IO) { SupabaseAuth.validToken(app) }
+        if (!SupabaseAuth.signedIn && AccountState.profile.cloud) AccountState.signOut(app)
+    }
+
+    fun google() {
         scope.launch {
             busy = true
-            val got = withContext(Dispatchers.IO) { fetchGoogleProfile(app, token) }
-            if (got == null) {
-                status = "Could not read your Google profile. Check your internet connection."
+            status = ""
+            info = ""
+            val g = SupabaseAuth.signInWithGoogle(ctx)
+            if (!g.ok) {
+                status = g.error
             } else {
-                AccountState.save(app, got)
-                nameField = got.name
-                photoField = got.photo
-                status = ""
+                val cur = AccountState.profile
+                val mail = g.email.ifBlank { SupabaseAuth.email }
+                // keep a name/photo the person already set on this phone; otherwise take Google's
+                val photo = if (cur.photo.isNotEmpty()) cur.photo else withContext(Dispatchers.IO) { downloadPhoto(app, g.photoUrl) } ?: ""
+                val name = if (cur.signedIn) cur.name else g.name.ifBlank { mail.substringBefore('@') }
+                AccountState.save(app, Profile(name, mail, photo, true, true))
+                nameField = AccountState.profile.name
+                photoField = AccountState.profile.photo
                 editing = false
             }
             busy = false
         }
-    }
-
-    val signInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        try {
-            finishGoogle(Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data))
-        } catch (e: Exception) {
-            status = "Sign-in was cancelled or failed."
-        }
-    }
-
-    fun google() {
-        status = ""
-        busy = true
-        Identity.getAuthorizationClient(ctx).authorize(googleRequest())
-            .addOnSuccessListener { r ->
-                busy = false
-                val pi = r.pendingIntent
-                if (r.hasResolution() && pi != null) signInLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                else finishGoogle(r)
-            }
-            .addOnFailureListener { busy = false; status = "Google sign-in failed: " + (it.message ?: "unknown error") }
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -271,7 +235,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 Text(p.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 if (p.email.isNotEmpty()) Text(p.email, fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
                 Text(
-                    if (p.google) "Signed in with Google" else "Profile on this phone",
+                    if (cloud) "Signed in with Google" else "Profile on this phone",
                     Modifier.padding(top = 4.dp), fontSize = 13.sp, color = PulsePink
                 )
             } else if (!p.signedIn && !editing) {
@@ -301,7 +265,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             Button(
                 enabled = nameField.isNotBlank(),
                 onClick = {
-                    AccountState.save(app, Profile(nameField.trim(), p.email, photoField, p.google))
+                    AccountState.save(app, p.copy(name = nameField.trim(), photo = photoField))
                     editing = false
                     status = ""
                 },
@@ -320,8 +284,8 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
         } else if (!p.signedIn) {
             PageCard {
                 Text(
-                    "Add your name and photo so Pulse feels like yours. Sign in with Google to fill them in automatically. " +
-                        "Your profile stays on this phone: your music, playlists and listening history are never uploaded.",
+                    "Sign in with Google to get a Pulse account and unlock future premium features, or just add a name and photo on this phone. " +
+                        "Your account only stores your Google name, email and photo. Your music, playlists and listening history are never uploaded.",
                     Modifier.padding(vertical = 10.dp), fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.75f)
                 )
             }
@@ -341,11 +305,21 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                     onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
                 ) { Text(stringResource(R.string.t_edit_profile), color = Color.White) }
+                if (!cloud) {
+                    OutlinedButton(enabled = !busy, onClick = { google() }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.t_continue_google), color = Color.White)
+                    }
+                }
                 OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
                 }
                 OutlinedButton(onClick = { confirmOut = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.t_sign_out), color = Color.White)
+                }
+                if (cloud) {
+                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Delete my account", color = MaterialThemeError())
+                    }
                 }
             }
         }
@@ -356,6 +330,9 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 Spacer(Modifier.size(10.dp))
                 Text(stringResource(R.string.t_please_wait), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
             }
+        }
+        if (info.isNotEmpty()) {
+            Text(info, Modifier.padding(top = 14.dp).fillMaxWidth(), fontSize = 14.sp, textAlign = TextAlign.Center, color = Color.White.copy(alpha = 0.8f))
         }
         if (status.isNotEmpty()) {
             Text(status, Modifier.padding(top = 14.dp).fillMaxWidth(), fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialThemeError())
@@ -368,9 +345,41 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             title = { Text(stringResource(R.string.t_sign_out_q)) },
             text = { Text(stringResource(R.string.t_sign_out_msg)) },
             confirmButton = {
-                TextButton(onClick = { AccountState.signOut(app); nameField = ""; photoField = ""; confirmOut = false }) { Text(stringResource(R.string.t_sign_out)) }
+                TextButton(onClick = {
+                    SupabaseAuth.signOut(app)
+                    AccountState.signOut(app)
+                    nameField = ""; photoField = ""; confirmOut = false
+                }) { Text(stringResource(R.string.t_sign_out)) }
             },
             dismissButton = { TextButton(onClick = { confirmOut = false }) { Text(stringResource(R.string.t_cancel)) } }
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete your account?") },
+            text = { Text("This permanently deletes your Pulse account and everything stored with it. Music and playlists on this phone are not affected. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        busy = true
+                        status = ""
+                        info = ""
+                        val r = withContext(Dispatchers.IO) { SupabaseAuth.deleteAccount(app) }
+                        busy = false
+                        if (r.ok) {
+                            AccountState.signOut(app)
+                            nameField = ""; photoField = ""
+                            info = "Your account was deleted."
+                        } else {
+                            status = r.error
+                        }
+                    }
+                }) { Text("Delete", color = MaterialThemeError()) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.t_cancel)) } }
         )
     }
 }
