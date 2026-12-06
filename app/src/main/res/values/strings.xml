@@ -246,6 +246,11 @@
     <string name="t_use_arrows_hint">Use the arrows to move songs, then tap the check mark.</string>
     <string name="t_save_as_playlist">Save as playlist</string>
     <string name="t_save_queue_as_playlist">Save queue as playlist</string>
+    <string name="new_songs_channel">New songs</string>
+    <string name="new_song_added">New song added</string>
+    <string name="new_songs_added">%1$d new songs added</string>
+    <string name="t_new_song_notif">New song notification</string>
+    <string name="t_new_song_notif_sub">Get a notification when a new song is added to your phone.</string>
 </resources>
 
                                                                                                                
