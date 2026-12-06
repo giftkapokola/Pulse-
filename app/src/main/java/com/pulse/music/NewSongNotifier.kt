@@ -124,16 +124,18 @@ object NewSongNotifier {
         }
     }
 
+    /** Newest DATE_ADDED, 0 for an empty library, -1 if it could not be read (no permission): then we try again later. */
     private fun newestDateAdded(ctx: Context): Long {
+        if (!hasAudioPermission(ctx)) return -1L
         return try {
             ctx.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Audio.Media.DATE_ADDED),
                 baseSelection(ctx), null,
                 "${MediaStore.Audio.Media.DATE_ADDED} DESC"
-            )?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: 0L
+            )?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: -1L
         } catch (t: Throwable) {
-            0L
+            -1L
         }
     }
 
@@ -141,7 +143,7 @@ object NewSongNotifier {
         "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${MinDuration.get(ctx) * 1000L}"
 
     /** Looks for songs added since the last check and shows one notification for them. Returns what happened. */
-    fun check(ctx: Context, ignoreVisible: Boolean = false): String {
+    @Synchronized fun check(ctx: Context, ignoreVisible: Boolean = false): String {
         val app = ctx.applicationContext
         if (!NewSongSettings.enabled(app)) return "The option is off"
         if (!hasAudioPermission(app)) return "Pulse has no permission to read your music"

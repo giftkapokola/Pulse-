@@ -311,28 +311,41 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     // ---- library ------------------------------------------------------------------------------
 
+    private var refreshAgain = false
+
     fun refresh() {
-        if (loading) return
+        // A refresh asked for while one is running is not lost: it runs again right after.
+        if (loading) { refreshAgain = true; return }
         loading = true
         viewModelScope.launch {
-            val (raw, withLyrics) = withContext(Dispatchers.IO) {
-                val r = Library.load(getApplication())
-                r to LyricsStore(getApplication()).keysWithLyrics(SongFixStore(getApplication()).applyAll(r))
+            try {
+                val (raw, withLyrics) = withContext(Dispatchers.IO) {
+                    val r = Library.load(getApplication())
+                    r to LyricsStore(getApplication()).keysWithLyrics(SongFixStore(getApplication()).applyAll(r))
+                }
+                // Apply the fixes again here, on the main thread: a fix saved while the library was loading is not lost.
+                val list = SongFixStore(getApplication()).applyAll(raw)
+                lyricKeys = withLyrics
+                byId = list.associateBy { it.id }
+                byKey = list.associateBy { it.key }
+                controller?.let { c -> if (lyricsPrefetchId == null) { lyricsPrefetchId = c.currentMediaItem?.mediaId; prefetchLyrics(c) } }
+                migratePlaylistKeys()
+                songs = list
+                albums = Library.albums(list)
+                artists = Library.artists(list)
+                loaded = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // a failed scan must never leave the app stuck on "loading"
+            } finally {
+                loading = false
             }
-            // Apply the fixes again here, on the main thread: a fix saved while the library was loading is not lost.
-            val list = SongFixStore(getApplication()).applyAll(raw)
-            lyricKeys = withLyrics
-            byId = list.associateBy { it.id }
-            byKey = list.associateBy { it.key }
-            controller?.let { c -> if (lyricsPrefetchId == null) { lyricsPrefetchId = c.currentMediaItem?.mediaId; prefetchLyrics(c) } }
-            migratePlaylistKeys()
-            songs = list
-            albums = Library.albums(list)
-            artists = Library.artists(list)
-            loading = false
-            loaded = true
-            autoFixSongs()
-            startLyricsDownload()
+            if (loaded) {
+                autoFixSongs()
+                startLyricsDownload()
+            }
+            if (refreshAgain) { refreshAgain = false; refresh() }
         }
     }
 

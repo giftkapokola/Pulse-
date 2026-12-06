@@ -366,7 +366,7 @@ fun DrivePage(vm: PlayerVM, onBack: (() -> Unit)? = null) {
             try {
                 withContext(Dispatchers.IO) {
                     val t = DriveAuth.blocking(ctx) ?: throw IllegalStateException("Please sign in again.")
-                    val fid = DriveApi.folder(t, sp)!!
+                    val fid = DriveApi.folder(t, sp) ?: throw IllegalStateException("Could not open your Pulse folder on Google Drive.")
                     for (u in uris) { DriveApi.upload(ctx, t, fid, u); done++ }
                 }
                 status = "Uploaded $done song" + if (done == 1) "." else "s."

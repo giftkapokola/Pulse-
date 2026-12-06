@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         NewSongNotifier.appVisible = true
         // pick up songs added while the app was away
-        if (hasAudioPermission(this)) vm.refresh()
+        if (hasAudioPermission(this)) { vm.refresh(); NewSongNotifier.schedule(this) }
     }
 }
 
