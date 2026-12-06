@@ -1,0 +1,807 @@
+package com.pulse.music
+
+import android.app.PendingIntent
+import android.content.ContentUris
+import android.content.Intent
+import android.content.SharedPreferences
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
+import android.os.Build
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.SettableFuture
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Plays music in the background. The notification, lock-screen controls and Bluetooth/headset buttons come from the media session.
+ * It also keeps the queue and position (restored on the next start), the sleep timer and the equalizer, so they keep working
+ * when the screen is off or the app is closed.
+ */
+class PlaybackService : MediaLibraryService() {
+
+    companion object {
+        const val CMD_SLEEP = "pulse.sleep"
+        const val CMD_EQ_ON = "pulse.eq.on"
+        const val CMD_EQ_BAND = "pulse.eq.band"
+        const val CMD_EQ_PRESET = "pulse.eq.preset"
+        const val CMD_FX = "pulse.fx"
+        const val CMD_SPEED = "pulse.speed"
+        const val CMD_AB = "pulse.ab"
+        const val CMD_FAV = "pulse.fav"
+        const val CMD_REPEAT = "pulse.repeat"
+    }
+
+    private var mediaSession: MediaLibrarySession? = null
+    private lateinit var player: ExoPlayer
+    private lateinit var prefs: SharedPreferences
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var sleepEnd = 0L
+    private var sleepAfterSong = false
+    private var eq: Equalizer? = null
+    private var eqOn = false
+    private var errorStreak = 0
+
+    // sound effects and playback settings
+    private var bass: BassBoost? = null
+    private var virt: Virtualizer? = null
+    private var loud: LoudnessEnhancer? = null
+    private var reverb: PresetReverb? = null
+    private var dyn: DynamicsProcessing? = null
+    private var fxSession = 0
+    private lateinit var audioAttrs: AudioAttributes
+    private fun fx(key: String, def: Int = 0) = prefs.getInt("fx_$key", def)
+
+    /** Crossfade: the end of a song fades out and the next one fades in. */
+    private val fadeRun = object : Runnable {
+        override fun run() {
+            val sec = fx("xfade")
+            if (sec <= 0) { player.volume = 1f; return }
+            if (player.isPlaying) {
+                val dur = player.duration
+                val pos = player.currentPosition
+                var vol = 1f
+                if (dur != C.TIME_UNSET && dur > 0) {
+                    val fade = minOf(sec * 500L, dur / 3).coerceAtLeast(300L)
+                    val fin = (pos.toFloat() / fade).coerceIn(0f, 1f)
+                    val fout = ((dur - pos).toFloat() / fade).coerceIn(0f, 1f)
+                    vol = minOf(fin, fout)
+                }
+                player.volume = vol
+            }
+            handler.postDelayed(this, 100L)
+        }
+    }
+
+    // ---- A-B loop: repeats the part of the song between two points --------------------------------
+    private var abA = -1L
+    private var abB = -1L
+    private var abItem: String? = null
+    private val abRun = object : Runnable {
+        override fun run() {
+            if (abA >= 0 && abB > abA) {
+                if (player.isPlaying && player.currentPosition >= abB) player.seekTo(abA)
+                handler.postDelayed(this, 60L)
+            }
+        }
+    }
+
+    private fun setAb(a: Long, b: Long) {
+        handler.removeCallbacks(abRun)
+        abA = a
+        abB = b
+        abItem = if (a >= 0 || b >= 0) player.currentMediaItem?.mediaId else null
+        if (abA >= 0 && abB > abA) handler.post(abRun)
+        publish()
+    }
+
+    // ---- auto pause / resume rules (headphones and Bluetooth) --------------------------------------
+    private var devReady = false
+    private var pausedByDisconnectAt = 0L
+    private val devCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (!devReady) return // Android also reports the devices that were already connected
+            var bt = false
+            var any = false
+            for (d in addedDevices) {
+                val t = d.type
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) { bt = true; any = true }
+                else if (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_USB_HEADSET) any = true
+                else if (Build.VERSION.SDK_INT >= 31 && t == AudioDeviceInfo.TYPE_BLE_HEADSET) { bt = true; any = true }
+            }
+            if (!any) return
+            try {
+                val now = System.currentTimeMillis()
+                val windowMs = fx("resume_win", 10).coerceIn(1, 60) * 60_000L
+                val canPlay = !player.isPlaying && player.mediaItemCount > 0
+                if (canPlay && fx("resume_dev") == 1 && pausedByDisconnectAt > 0 && now - pausedByDisconnectAt <= windowMs) {
+                    pausedByDisconnectAt = 0L
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                    return
+                }
+                if (canPlay && bt && fx("start_bt") == 1) {
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+            } catch (t: Throwable) {
+                // Android may not allow starting from the background on this phone: ignore
+            }
+        }
+    }
+
+    // ---- lock screen / notification buttons (favorite and repeat) -----------------------------------
+    private var idKeys: Map<Long, String> = emptyMap()
+    private var idKeysAt = 0L
+    private val favListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == "favs") refreshLayout() }
+    private lateinit var favPrefs: SharedPreferences
+
+    /** Finds the stable song key for a media id (reads the library once, off the main thread). */
+    private fun withKey(id: Long, then: (String?) -> Unit) {
+        if (System.currentTimeMillis() - idKeysAt < 60_000L) idKeys[id]?.let { then(it); return }
+        try {
+            ioThread.execute {
+                val m = try { SongFixStore(this).applyAll(Library.load(this)).associate { it.id to it.key } } catch (t: Throwable) { emptyMap() }
+                handler.post { idKeys = m; idKeysAt = System.currentTimeMillis(); then(m[id]) }
+            }
+        } catch (t: Throwable) {
+            then(null)
+        }
+    }
+
+    private fun layout(fav: Boolean): ImmutableList<CommandButton> {
+        if (fx("lock_btn", 1) != 1) return ImmutableList.of()
+        val favBtn = CommandButton.Builder()
+            .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
+            .setIconResId(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav_off)
+            .setSessionCommand(SessionCommand(CMD_FAV, Bundle.EMPTY))
+            .build()
+        val repBtn = CommandButton.Builder()
+            .setDisplayName("Repeat")
+            .setIconResId(
+                when (player.repeatMode) {
+                    Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one
+                    Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_on
+                    else -> R.drawable.ic_repeat_off
+                }
+            )
+            .setSessionCommand(SessionCommand(CMD_REPEAT, Bundle.EMPTY))
+            .build()
+        return ImmutableList.of(favBtn, repBtn)
+    }
+
+    private fun refreshLayout() {
+        val s = mediaSession ?: return
+        if (fx("lock_btn", 1) != 1) { s.setCustomLayout(ImmutableList.of()); return }
+        val id = player.currentMediaItem?.mediaId?.toLongOrNull()
+        if (id == null) { s.setCustomLayout(layout(false)); return }
+        withKey(id) { key ->
+            val fav = key != null && key in FavStore(this).loadFavs()
+            mediaSession?.setCustomLayout(layout(fav))
+        }
+    }
+
+    private val sleepRun = Runnable {
+        sleepEnd = 0L
+        player.pause()
+        publish()
+    }
+    private val ioThread = Executors.newSingleThreadExecutor()
+    private var queueDirty = false
+    private val queueRun = Runnable { saveQueueNow() }
+    private val saveRun = object : Runnable {
+        override fun run() {
+            saveState()
+            handler.postDelayed(this, 5000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        NewSongNotifier.startWatching(this)
+        prefs = getSharedPreferences("pulse_state", MODE_PRIVATE)
+        favPrefs = getSharedPreferences("pulse_favs", MODE_PRIVATE)
+        favPrefs.registerOnSharedPreferenceChangeListener(favListener)
+        eqOn = prefs.getBoolean("eq_on", false)
+
+        audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+        // Float output keeps every song in the same PCM format, so the audio track is not rebuilt between songs (no gap).
+        val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this)
+            .setEnableAudioFloatOutput(true)
+            .setEnableAudioTrackPlaybackParams(false)
+        // Google Drive songs are streamed over https; the sign-in token is added only for Google's API address.
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val baseFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
+        val dataFactory = androidx.media3.datasource.ResolvingDataSource.Factory(baseFactory) { spec ->
+            if (spec.uri.host == "www.googleapis.com") {
+                val t = DriveAuth.blocking(applicationContext)
+                if (t != null) spec.withAdditionalHeaders(mapOf("Authorization" to "Bearer $t")) else spec
+            } else spec
+        }
+        player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataFactory))
+            .setAudioAttributes(audioAttrs, fx("focus") == 0)
+            .setHandleAudioBecomingNoisy(fx("noisy", 1) == 1)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.setSkipSilenceEnabled(fx("skip") == 1)
+        player.setPlaybackSpeed(prefs.getFloat("speed", 1f))
+        if (fx("xfade") > 0) handler.post(fadeRun)
+
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateWidget()
+                handler.removeCallbacks(saveRun)
+                saveState()
+                if (isPlaying) {
+                    errorStreak = 0
+                    handler.postDelayed(saveRun, 5000L)
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // remember that the phone paused because the headphones went away (for the resume rule)
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) pausedByDisconnectAt = System.currentTimeMillis()
+                else if (playWhenReady) pausedByDisconnectAt = 0L
+                // "end of current song" sleep timer: the player paused itself at the end of the song
+                if (sleepAfterSong && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    sleepAfterSong = false
+                    player.setPauseAtEndOfMediaItems(false)
+                    publish()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                updateWidget()
+                saveState()
+                // a new song ends the A-B loop (repeat-one keeps it)
+                if ((abA >= 0 || abB >= 0) && mediaItem?.mediaId != abItem) setAb(-1L, -1L)
+                refreshLayout()
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                scheduleQueueSave()
+                saveState()
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                saveState()
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                saveState()
+                refreshLayout()
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                setupEq(audioSessionId)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // A file that cannot be played (deleted or damaged): skip to the next one, but never loop forever.
+                errorStreak++
+                if (errorStreak <= 5 && player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                } else {
+                    errorStreak = 0
+                    player.pause()
+                }
+            }
+        })
+
+        restoreQueue()
+        setupEq(player.audioSessionId)
+
+        // tapping the notification (or the lock-screen player) opens the app
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        mediaSession = MediaLibrarySession.Builder(this, player, SessionCallback()).setSessionActivity(openApp).build()
+        publish()
+        updateWidget()
+        refreshLayout()
+
+        // auto pause / resume rules listen for headphones and Bluetooth being connected
+        try {
+            (getSystemService(AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(devCallback, handler)
+            handler.post { devReady = true }
+        } catch (t: Throwable) { /* rules just do nothing */ }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+    private fun updateWidget() {
+        val md = player.mediaMetadata
+        PulseWidget.save(this, md.title?.toString() ?: "", md.artist?.toString() ?: "", player.isPlaying)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Swiped away while paused: stop. While playing: keep playing.
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        try { (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(devCallback) } catch (t: Throwable) { }
+        try { favPrefs.unregisterOnSharedPreferenceChangeListener(favListener) } catch (t: Throwable) { }
+        handler.removeCallbacksAndMessages(null)
+        if (queueDirty) writeQueue(snapshotQueue()) // flush a pending change before the player goes away
+        ioThread.shutdown()
+        saveState()
+        eq?.release()
+        eq = null
+        releaseFx()
+        mediaSession?.run {
+            player.release()
+            release()
+        }
+        mediaSession = null
+        super.onDestroy()
+    }
+
+    // ---- session callback -------------------------------------------------------------------------
+
+    private inner class SessionCallback : MediaLibrarySession.Callback {
+
+        // ---- browse tree for Android Auto: Songs, Albums, Artists ----------------------------------
+
+        private fun folder(id: String, title: String) = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).build()
+            ).build()
+
+        private var songCache: List<Song> = emptyList()
+
+        private fun loadSongs(): List<Song> {
+            val raw = Library.load(this@PlaybackService)
+            songCache = SongFixStore(this@PlaybackService).applyAll(raw)
+            return songCache
+        }
+
+        private fun children(parent: String): List<MediaItem> {
+            if (parent == "root") return listOf(folder("songs", "Songs"), folder("albums", "Albums"), folder("artists", "Artists"))
+            val all = if (parent == "songs") loadSongs() else if (songCache.isEmpty()) loadSongs() else songCache
+            return when {
+                parent == "songs" -> all.map { it.toMediaItem() }
+                parent == "albums" -> Library.albums(all).map { folder("album:" + it.id, it.name) }
+                parent == "artists" -> Library.artists(all).map { folder("artist:" + it.name, it.name) }
+                parent.startsWith("album:") -> {
+                    val id = parent.removePrefix("album:").toLongOrNull()
+                    all.filter { it.albumId == id }.sortedBy { it.track }.map { it.toMediaItem() }
+                }
+                parent.startsWith("artist:") -> {
+                    val name = parent.removePrefix("artist:")
+                    all.filter { it.artist == name }.sortedBy { it.title.lowercase() }.map { it.toMediaItem() }
+                }
+                else -> emptyList()
+            }
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: MediaLibraryService.LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Pulse Music"), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+            page: Int, pageSize: Int, params: MediaLibraryService.LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val f = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            val work = Runnable {
+                try {
+                    val from = (page.toLong() * pageSize.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val list = children(parentId).drop(from).take(pageSize.coerceAtLeast(1))
+                    f.set(LibraryResult.ofItemList(ImmutableList.copyOf(list), params))
+                } catch (t: Throwable) {
+                    f.set(LibraryResult.ofError(LibraryResult.RESULT_ERROR_UNKNOWN))
+                }
+            }
+            try { ioThread.execute(work) } catch (t: Throwable) { work.run() }
+            return f
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (mediaId == "root") return Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Pulse Music"), null))
+            val id = mediaId.toLongOrNull()
+            val s = songCache.firstOrNull { it.id == id }
+            return Futures.immediateFuture(
+                if (s != null) LibraryResult.ofItem(s.toMediaItem(), null)
+                else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            )
+        }
+
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
+                .add(SessionCommand(CMD_EQ_ON, Bundle.EMPTY))
+                .add(SessionCommand(CMD_EQ_BAND, Bundle.EMPTY))
+                .add(SessionCommand(CMD_EQ_PRESET, Bundle.EMPTY))
+                .add(SessionCommand(CMD_FX, Bundle.EMPTY))
+                .add(SessionCommand(CMD_SPEED, Bundle.EMPTY))
+                .add(SessionCommand(CMD_AB, Bundle.EMPTY))
+                .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
+                .add(SessionCommand(CMD_REPEAT, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(cmds)
+                .setCustomLayout(layout(false))
+                .build()
+        }
+
+        // Controllers send items without a file address; build it from the song id.
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val out = ArrayList<MediaItem>()
+            for (m in mediaItems) {
+                val id = m.mediaId.toLongOrNull()
+                if (id != null) {
+                    out.add(m.buildUpon().setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)).build())
+                } else if (m.localConfiguration != null) {
+                    out.add(m)
+                }
+            }
+            return Futures.immediateFuture(out)
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                CMD_SLEEP -> {
+                    val minutes = args.getInt("minutes", 0)
+                    handler.removeCallbacks(sleepRun)
+                    sleepAfterSong = minutes < 0 // -1 = stop when the current song ends
+                    player.setPauseAtEndOfMediaItems(sleepAfterSong)
+                    if (minutes > 0) {
+                        sleepEnd = System.currentTimeMillis() + minutes * 60_000L
+                        handler.postDelayed(sleepRun, minutes * 60_000L)
+                    } else {
+                        sleepEnd = 0L
+                    }
+                    publish()
+                }
+                CMD_EQ_ON -> {
+                    eqOn = args.getBoolean("on", false)
+                    prefs.edit().putBoolean("eq_on", eqOn).apply()
+                    try { eq?.enabled = eqOn } catch (t: Throwable) { /* ignore */ }
+                    publish()
+                }
+                CMD_EQ_BAND -> {
+                    val band = args.getInt("band", -1)
+                    val level = args.getInt("level", 0)
+                    val e = eq
+                    if (e != null && band >= 0 && band < e.numberOfBands) {
+                        try { e.setBandLevel(band.toShort(), level.toShort()) } catch (t: Throwable) { /* ignore */ }
+                        saveEqLevels()
+                        publish()
+                    }
+                }
+                CMD_SPEED -> {
+                    val sp = args.getFloat("speed", 1f).coerceIn(0.5f, 2f)
+                    player.setPlaybackSpeed(sp)
+                    prefs.edit().putFloat("speed", sp).apply()
+                    publish()
+                }
+                CMD_FX -> setFx(args.getString("key") ?: "", args.getInt("value", 0))
+                CMD_AB -> setAb(args.getLong("a", -1L), args.getLong("b", -1L))
+                CMD_REPEAT -> player.repeatMode = when (player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                CMD_FAV -> {
+                    val id = player.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (id != null) withKey(id) { key ->
+                        if (key != null) {
+                            val fs = FavStore(this@PlaybackService)
+                            val cur = fs.loadFavs()
+                            fs.saveFavs(if (key in cur) cur - key else cur + key) // the listener refreshes the heart
+                        }
+                    }
+                }
+                CMD_EQ_PRESET -> {
+                    val preset = args.getInt("preset", -1)
+                    val e = eq
+                    if (e != null && preset >= 0 && preset < e.numberOfPresets) {
+                        try { e.usePreset(preset.toShort()) } catch (t: Throwable) { /* ignore */ }
+                        saveEqLevels()
+                        publish()
+                    }
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    // ---- equalizer --------------------------------------------------------------------------------
+
+    private fun setupEq(sessionId: Int) {
+        fxSession = sessionId
+        FxSession.id = if (sessionId == C.AUDIO_SESSION_ID_UNSET) 0 else sessionId
+        setupFx()
+        try { eq?.release() } catch (t: Throwable) { /* ignore */ }
+        eq = null
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        try {
+            val e = Equalizer(0, sessionId)
+            val saved = prefs.getString("eq_levels", null)
+            if (saved != null) {
+                val parts = saved.split(",")
+                if (parts.size == e.numberOfBands.toInt()) {
+                    for (i in parts.indices) {
+                        val v = parts[i].toIntOrNull() ?: continue
+                        e.setBandLevel(i.toShort(), v.toShort())
+                    }
+                }
+            }
+            e.enabled = eqOn
+            eq = e
+        } catch (t: Throwable) {
+            eq = null // not supported on this device
+        }
+        publish()
+    }
+
+    // ---- sound effects (bass, surround, loudness, reverb, normalization) ---------------------------
+
+    private fun releaseFx() {
+        try { bass?.release() } catch (t: Throwable) { }
+        try { virt?.release() } catch (t: Throwable) { }
+        try { loud?.release() } catch (t: Throwable) { }
+        try { reverb?.release() } catch (t: Throwable) { }
+        try { dyn?.release() } catch (t: Throwable) { }
+        bass = null; virt = null; loud = null; reverb = null; dyn = null
+    }
+
+    private fun setupFx() {
+        releaseFx()
+        val id = fxSession
+        if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return
+        try { bass = BassBoost(0, id) } catch (t: Throwable) { bass = null }
+        try { virt = Virtualizer(0, id) } catch (t: Throwable) { virt = null }
+        try { loud = LoudnessEnhancer(id) } catch (t: Throwable) { loud = null }
+        try { reverb = PresetReverb(0, id) } catch (t: Throwable) { reverb = null }
+        applyFx()
+    }
+
+    private fun applyFx() {
+        try { bass?.let { it.setStrength(fx("bass").toShort()); it.enabled = fx("bass") > 0 } } catch (t: Throwable) { }
+        try { virt?.let { it.setStrength(fx("virt").toShort()); it.enabled = fx("virt") > 0 } } catch (t: Throwable) { }
+        try { loud?.let { it.setTargetGain(fx("loud")); it.enabled = fx("loud") > 0 } } catch (t: Throwable) { }
+        try { reverb?.let { it.preset = fx("reverb").toShort(); it.enabled = fx("reverb") > 0 } } catch (t: Throwable) { }
+        applyNorm()
+    }
+
+    /** Volume normalization: lifts quiet songs and limits loud ones so they sit at a similar level. */
+    private fun applyNorm() {
+        try { dyn?.release() } catch (t: Throwable) { }
+        dyn = null
+        if (fx("norm") == 0 || Build.VERSION.SDK_INT < 28) return
+        val id = fxSession
+        if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return
+        try {
+            val cfg = DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2, false, 0, false, 0, false, 0, true
+            ).build()
+            val d = DynamicsProcessing(0, id, cfg)
+            d.setInputGainAllChannelsTo(4f)
+            d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 80f, 10f, -2f, 0f))
+            d.enabled = true
+            dyn = d
+        } catch (t: Throwable) {
+            dyn = null
+        }
+    }
+
+    private fun setFx(key: String, value: Int) {
+        if (key.isEmpty()) return
+        prefs.edit().putInt("fx_$key", value).apply()
+        when (key) {
+            "focus" -> player.setAudioAttributes(audioAttrs, value == 0)
+            "noisy" -> player.setHandleAudioBecomingNoisy(value == 1)
+            "skip" -> player.setSkipSilenceEnabled(value == 1)
+            "xfade" -> {
+                // crossfade and gapless are opposites: a fade always dips the volume at the song change
+                prefs.edit().putInt("fx_gapless", if (value > 0) 0 else 1).apply()
+                handler.removeCallbacks(fadeRun)
+                if (value > 0) handler.post(fadeRun) else player.volume = 1f
+            }
+            "gapless" -> if (value == 1) {
+                prefs.edit().putInt("fx_xfade", 0).apply()
+                handler.removeCallbacks(fadeRun)
+                player.volume = 1f
+            } else if (fx("xfade") == 0) {
+                prefs.edit().putInt("fx_xfade", 3).apply()
+                handler.removeCallbacks(fadeRun)
+                handler.post(fadeRun)
+            }
+            "lock_btn" -> refreshLayout()
+            "norm" -> applyNorm()
+            else -> applyFx()
+        }
+        publish()
+    }
+
+    private fun saveEqLevels() {
+        val e = eq ?: return
+        val sb = StringBuilder()
+        for (i in 0 until e.numberOfBands.toInt()) {
+            if (i > 0) sb.append(',')
+            sb.append(e.getBandLevel(i.toShort()).toInt())
+        }
+        prefs.edit().putString("eq_levels", sb.toString()).apply()
+    }
+
+    /** Sleep timer and equalizer state, shown by the app through the session extras. */
+    private fun publish() {
+        val b = Bundle()
+        b.putLong("sleep_end", sleepEnd)
+        b.putBoolean("sleep_song", sleepAfterSong)
+        b.putFloat("speed", player.playbackParameters.speed)
+        b.putBoolean("eq_on", eqOn)
+        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip")) b.putInt("fx_$k", fx(k))
+        b.putInt("fx_noisy", fx("noisy", 1))
+        b.putInt("fx_gapless", fx("gapless", if (fx("xfade") > 0) 0 else 1))
+        b.putInt("fx_lock_btn", fx("lock_btn", 1))
+        b.putInt("fx_resume_dev", fx("resume_dev"))
+        b.putInt("fx_start_bt", fx("start_bt"))
+        b.putInt("fx_resume_win", fx("resume_win", 10))
+        b.putLong("ab_a", abA)
+        b.putLong("ab_b", abB)
+        b.putBoolean("fx_bass_ok", bass != null)
+        b.putBoolean("fx_virt_ok", virt != null)
+        b.putBoolean("fx_loud_ok", loud != null)
+        b.putBoolean("fx_reverb_ok", reverb != null)
+        b.putBoolean("fx_norm_ok", Build.VERSION.SDK_INT >= 28)
+        val e = eq
+        if (e != null) {
+            try {
+                val n = e.numberOfBands.toInt()
+                val range = e.bandLevelRange
+                b.putInt("eq_bands", n)
+                b.putInt("eq_min", range[0].toInt())
+                b.putInt("eq_max", range[1].toInt())
+                b.putIntArray("eq_freqs", IntArray(n) { e.getCenterFreq(it.toShort()) / 1000 })
+                b.putIntArray("eq_levels", IntArray(n) { e.getBandLevel(it.toShort()).toInt() })
+                b.putStringArray("eq_presets", Array(e.numberOfPresets.toInt()) { e.getPresetName(it.toShort()) })
+            } catch (t: Throwable) {
+                // leave the equalizer out
+            }
+        }
+        mediaSession?.setSessionExtras(b)
+    }
+
+    // ---- queue and position kept on the phone ---------------------------------------------------------
+
+    private fun saveState() {
+        if (player.mediaItemCount == 0) return
+        prefs.edit()
+            .putInt("index", player.currentMediaItemIndex)
+            .putLong("pos", player.currentPosition)
+            .putBoolean("shuffle", player.shuffleModeEnabled)
+            .putInt("repeat", player.repeatMode)
+            .apply()
+    }
+
+    /** Queue changes come in bursts (adding a whole list): wait a moment, then save once. */
+    private fun scheduleQueueSave() {
+        queueDirty = true
+        handler.removeCallbacks(queueRun)
+        handler.postDelayed(queueRun, 1500L)
+    }
+
+    private class QueueEntry(val id: String, val title: String, val artist: String, val album: String, val art: String)
+
+    /** Cheap copy of the queue, taken on the main thread (the player may only be read there). */
+    private fun snapshotQueue(): List<QueueEntry> = (0 until player.mediaItemCount).map { i ->
+        val m = player.getMediaItemAt(i)
+        QueueEntry(
+            m.mediaId,
+            m.mediaMetadata.title?.toString() ?: "",
+            m.mediaMetadata.artist?.toString() ?: "",
+            m.mediaMetadata.albumTitle?.toString() ?: "",
+            m.mediaMetadata.artworkUri?.toString() ?: ""
+        )
+    }
+
+    private fun saveQueueNow() {
+        queueDirty = false
+        val snap = snapshotQueue()
+        try { ioThread.execute { writeQueue(snap) } } catch (t: Throwable) { writeQueue(snap) }
+    }
+
+    /** Building the text and writing it can be slow for a big queue, so this runs off the main thread. */
+    private fun writeQueue(snap: List<QueueEntry>) {
+        if (snap.isEmpty()) {
+            prefs.edit().remove("queue").apply()
+            return
+        }
+        val arr = JSONArray()
+        for (e in snap) {
+            val o = JSONObject()
+            o.put("id", e.id)
+            o.put("title", e.title)
+            o.put("artist", e.artist)
+            o.put("album", e.album)
+            o.put("art", e.art)
+            arr.put(o)
+        }
+        prefs.edit().putString("queue", arr.toString()).apply()
+    }
+
+    private fun restoreQueue() {
+        val raw = prefs.getString("queue", null) ?: return
+        try {
+            val arr = JSONArray(raw)
+            val items = ArrayList<MediaItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = o.getString("id").toLongOrNull() ?: continue
+                val art = o.optString("art", "")
+                val md = MediaMetadata.Builder()
+                    .setTitle(o.optString("title", ""))
+                    .setArtist(o.optString("artist", ""))
+                    .setAlbumTitle(o.optString("album", ""))
+                    .setIsPlayable(true)
+                if (art.isNotEmpty()) md.setArtworkUri(Uri.parse(art))
+                items.add(
+                    MediaItem.Builder()
+                        .setMediaId(id.toString())
+                        .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id))
+                        .setMediaMetadata(md.build())
+                        .build()
+                )
+            }
+            if (items.isEmpty()) return
+            val index = prefs.getInt("index", 0).coerceIn(0, items.size - 1)
+            player.setMediaItems(items, index, prefs.getLong("pos", 0L))
+            player.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
+            player.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
+            player.prepare() // ready, but it does not start by itself
+        } catch (t: Throwable) {
+            // a damaged saved queue is ignored
+        }
+    }
+}
