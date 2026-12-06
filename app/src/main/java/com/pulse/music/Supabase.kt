@@ -29,7 +29,7 @@ object SupabaseConfig {
     const val KEY = "sb_publishable_TjL4JmJ3Bg91ZfPp3106Fg_FhPcBAC3"
 
     /** The *Web application* OAuth client ID from Google Cloud (ends with .apps.googleusercontent.com). */
-    const val GOOGLE_WEB_CLIENT_ID = "769756462195-79a1kcg1vod7eu29dr6mt14n7j8j74o9.apps.googleusercontent.com"
+    const val GOOGLE_WEB_CLIENT_ID = "769756462195-tvdvqgc7fm41f7v1l4oojksbrivrsjll.apps.googleusercontent.com"
 }
 
 /** Outcome of an account action. [error] is a message that is safe to show to the person. */
@@ -101,6 +101,7 @@ object SupabaseAuth {
                 return GoogleResult(false, "Google sign-in returned something unexpected. Please try again.")
             }
         } catch (e: GetCredentialCancellationException) {
+            android.util.Log.e("PulseAuth", "Google sign-in cancelled", e)
             return GoogleResult(false, "Sign-in was cancelled.")
         } catch (e: NoCredentialException) {
             return GoogleResult(false, "No Google account found on this phone. Add one in Settings, then try again.")
