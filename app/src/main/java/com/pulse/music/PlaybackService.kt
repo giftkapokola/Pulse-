@@ -227,6 +227,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        NewSongNotifier.startWatching(this)
         prefs = getSharedPreferences("pulse_state", MODE_PRIVATE)
         favPrefs = getSharedPreferences("pulse_favs", MODE_PRIVATE)
         favPrefs.registerOnSharedPreferenceChangeListener(favListener)

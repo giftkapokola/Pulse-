@@ -10,6 +10,9 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.HandlerThread
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -50,16 +53,52 @@ object NewSongNotifier {
         NewSongSettings.setLastSeen(ctx, newestDateAdded(ctx))
     }
 
+    private var observer: ContentObserver? = null
+    private var watchThread: HandlerThread? = null
+
+    /** Live watcher: reacts within seconds while Pulse's process is alive (playing, or recently used). */
+    @Synchronized fun startWatching(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!NewSongSettings.enabled(app) || !hasAudioPermission(app)) { stopWatching(app); return }
+        if (observer != null) return
+        try {
+            val t = HandlerThread("pulse-new-songs").also { it.start() }
+            val h = Handler(t.looper)
+            val run = Runnable {
+                try { NewSongSettings.setRun(app, "live: " + check(app)) } catch (e: Throwable) { }
+            }
+            val o = object : ContentObserver(h) {
+                override fun onChange(selfChange: Boolean) {
+                    h.removeCallbacks(run)
+                    h.postDelayed(run, 4000)   // wait for a copy or download to settle
+                }
+            }
+            app.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, o)
+            watchThread = t
+            observer = o
+        } catch (e: Throwable) {
+        }
+    }
+
+    @Synchronized fun stopWatching(ctx: Context) {
+        try { observer?.let { ctx.applicationContext.contentResolver.unregisterContentObserver(it) } } catch (e: Throwable) { }
+        observer = null
+        try { watchThread?.quitSafely() } catch (e: Throwable) { }
+        watchThread = null
+    }
+
     /** Starts (or stops) watching the music library. Safe to call as often as you like. */
     fun schedule(ctx: Context) {
         try {
             val app = ctx.applicationContext
             val js = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
             if (!NewSongSettings.enabled(app) || !hasAudioPermission(app)) {
+                stopWatching(app)
                 js.cancel(JOB_ID)
                 js.cancel(JOB_BACKUP_ID)
                 return
             }
+            startWatching(app)
             if (NewSongSettings.lastSeen(app) < 0) resetBaseline(app)
             val job = JobInfo.Builder(JOB_ID, ComponentName(app, NewSongJobService::class.java))
                 .addTriggerContentUri(
