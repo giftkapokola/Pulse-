@@ -182,7 +182,7 @@ private fun backTarget(page: Int) = if (page in SETTINGS_SUBPAGES) 19 else 0
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 0 = Me, 1 = playback, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs,
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
-    // 18 = account, 19 = settings, 20 = personalization
+    // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = backTarget(page) }
     when (page) {
@@ -206,6 +206,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         18 -> AccountPage(vm, onBackup = { page = 9 }) { page = 0 }
         19 -> SettingsHubPage(vm, onOpen = { page = it }) { page = 0 }
         20 -> PersonalizationPage(vm) { page = 0 }
+        21 -> HelpFeedbackPage { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -278,7 +279,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
             MenuRow("Backup and restore", Icons.Filled.Refresh) { openPage(9) }
             MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
-            MenuRow("Help and feedback", Icons.Filled.Email) { sendFeedback(ctx) }
+            MenuRow("Help and feedback", Icons.Filled.Email) { openPage(21) }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(24.dp))
