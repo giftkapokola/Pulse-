@@ -46,8 +46,9 @@
     <string name="pause_unplug_body">Stops the music when headphones or Bluetooth disconnect.</string>
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_body">Jumps over silent gaps at the start, middle and end of songs.</string>
-    <string name="mini_auto_hide">Auto-hide mini player</string>
-    <string name="mini_auto_hide_body">The mini player shrinks to a small disc after a few seconds. Tap it to open it again. While it is a disc, swipe up for the next song and swipe down for the previous one.</string>
+    <string name="player_auto_hide">Auto-hide player controls</string>
+    <string name="player_auto_hide_body">After a few seconds the buttons fade out and you see the cover, the lyrics and the waveform with your pet. Swipe up for the next song, swipe down for the previous one, tap to bring the buttons back.</string>
+    <string name="hide_controls">Hide controls</string>
     <string name="hide_nav">Hide system navigation</string>
     <string name="hide_nav_body">Cleans up the pages. Swipe up from the bottom to show the bar.</string>
     <string name="vol_norm">Volume normalization</string>
