@@ -175,8 +175,8 @@ private fun playingTime(ms: Long): String {
 }
 
 /** Pages opened from Settings go back to Settings, everything else goes back to Me. */
-private val SETTINGS_SUBPAGES = setOf(1, 4, 5, 8, 11, 12, 15, 16, 17, 20)
-private fun backTarget(page: Int) = if (page in SETTINGS_SUBPAGES) 19 else 0
+private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20)
+private fun backTarget(page: Int, from: Int = 0) = if (page in SETTINGS_SUBPAGES || (page == 9 && from == 19)) 19 else 0
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
@@ -184,17 +184,19 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
     // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback, 22 = audio converter
     var page by rememberSaveable { mutableIntStateOf(0) }
-    BackHandler(enabled = page != 0) { page = backTarget(page) }
+    var from by rememberSaveable { mutableIntStateOf(0) }
+    fun go(p: Int) { from = page; page = p }
+    BackHandler(enabled = page != 0) { page = backTarget(page, from) }
     when (page) {
         1 -> PlaybackSettingsPage(vm) { page = backTarget(1) }
-        2 -> EqualizerPage(vm) { page = 0 }
+        2 -> EqualizerPage(vm) { page = backTarget(2) }
         3 -> AboutPage(vm) { page = 0 }
         4 -> LanguagePage(vm) { page = backTarget(4) }
         5 -> SleepTimerPage(vm, vm.sleepActive()) { page = backTarget(5) }
         6 -> StylePage(vm) { page = 0 }
         7 -> ScanPage(vm) { page = 0 }
         8 -> MinDurationPage(vm) { page = backTarget(8) }
-        9 -> BackupPage(vm) { page = 0 }
+        9 -> BackupPage(vm) { page = backTarget(9, from) }
         10 -> StatsPage(vm) { page = backTarget(10) }
         11 -> QuotesPage { page = backTarget(11) }
         12 -> QuotesNovaSitePage { page = backTarget(12) }
@@ -203,12 +205,12 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         15 -> FontPage(vm) { page = backTarget(15) }
         16 -> AppearancePage(vm) { page = backTarget(16) }
         17 -> DrivePage(vm) { page = backTarget(17) }
-        18 -> AccountPage(vm, onBackup = { page = 9 }) { page = 0 }
-        19 -> SettingsHubPage(vm, onOpen = { page = it }) { page = 0 }
+        18 -> AccountPage(vm, onBackup = { go(9) }) { page = 0 }
+        19 -> SettingsHubPage(vm, onOpen = { go(it) }) { page = 0 }
         20 -> PersonalizationPage(vm) { page = backTarget(20) }
         21 -> HelpFeedbackPage { page = 0 }
         22 -> ConverterPage(vm) { page = 0 }
-        else -> MeMain(vm, onBack) { page = it }
+        else -> MeMain(vm, onBack) { go(it) }
     }
 }
 
@@ -249,7 +251,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.8f))
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
         // playing time card
         Column(
@@ -257,39 +259,32 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF14040F))
                 .border(1.dp, Brush.horizontalGradient(listOf(PulsePink, Color(0xFF7A3FD0))), RoundedCornerShape(16.dp))
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            Text(stringResource(R.string.playing_time), fontSize = 16.sp, color = Color.White.copy(alpha = 0.7f))
-            Spacer(Modifier.height(6.dp))
-            Text(playingTime(vm.playedMs), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
+            Text(stringResource(R.string.playing_time), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            Text(playingTime(vm.playedMs), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
         // three tiles
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile(stringResource(R.string.style_center), Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { openPage(6) }
             Tile(stringResource(R.string.scan_songs), Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { openPage(7) }
-            Tile("Audio Convert", Icons.Filled.MusicNote, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(22) }
+            Tile("Convert", Icons.Filled.MusicNote, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(22) }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
-        // two short groups: your music first, then the app. Everything else lives under Settings.
-        MenuCard {
-            MenuRow(stringResource(R.string.equalizer), Icons.Filled.Equalizer) { openPage(2) }
-            MenuRow("Pulse Replay", Icons.Filled.Star) { openPage(14) }
-            MenuRow("Listening stats", Icons.Filled.Timer) { openPage(10) }
-            MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
-            MenuRow("Backup and restore", Icons.Filled.Refresh) { openPage(9) }
-        }
-        Spacer(Modifier.height(16.dp))
+        // one clean card. Everything else lives under Settings.
         MenuCard {
             MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
-            MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
-            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
             MenuRow("Help and feedback", Icons.Filled.Email) { openPage(21) }
+            MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
+            MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
+            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(96.dp))
         Spacer(Modifier.navigationBarsPadding())
     }
 }
@@ -306,42 +301,37 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(stringResource(R.string.t_settings), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            SectionTitle("Playback")
-            MenuCard {
-                MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { onOpen(1) }
-                MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
-                MenuRow("Hide short songs", Icons.Filled.Timer) { onOpen(8) }
-                LyricsDownloadRow(vm)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 12.dp)) {
+            PlainRow(stringResource(R.string.equalizer)) { onOpen(2) }
+            PlainRow(stringResource(R.string.playback_settings)) { onOpen(1) }
+            PlainRow(stringResource(R.string.sleep_timer)) { onOpen(5) }
+            PlainRow("Hide short songs") { onOpen(8) }
+            LyricsDownloadRow(vm)
+            PlainRow("Pulse Replay") { onOpen(14) }
+            PlainRow("Listening stats") { onOpen(10) }
+            PlainRow("Backup and restore") { onOpen(9) }
+            PlainRow("Personalization") { onOpen(20) }
+            PlainRow("Dark theme") { onOpen(16) }
+            PlainRow("Font") { onOpen(15) }
+            PlainRow(stringResource(R.string.language)) { onOpen(4) }
+            PlainRow("Daily quote and widget") { onOpen(11) }
+            PlainRow("QuotesNova website") { onOpen(12) }
+            PlainRow("Google Drive (optional)") { onOpen(17) }
+            PlainRow(stringResource(R.string.app_settings)) {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
             }
-            SectionTitle("Appearance")
-            MenuCard {
-                MenuRow("Personalization", Icons.Filled.Checkroom) { onOpen(20) }
-                MenuRow("Dark theme", Icons.Filled.Bedtime) { onOpen(16) }
-                MenuRow("Font", Icons.Filled.Checkroom) { onOpen(15) }
-                MenuRow(stringResource(R.string.language), Icons.Filled.Language) { onOpen(4) }
-            }
-            SectionTitle("More")
-            MenuCard {
-                MenuRow("Daily quote and widget", Icons.Filled.Notifications) { onOpen(11) }
-                MenuRow("QuotesNova website", Icons.Filled.Language) { onOpen(12) }
-                MenuRow("Google Drive (optional)", Icons.Filled.Language) { onOpen(17) }
-                MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-                }
-                MenuRow("Check for updates", Icons.Filled.Refresh) {
-                    upd = 1
-                    scope.launch {
-                        val latest = latestBuild()
-                        upd = when {
-                            latest == null -> 4
-                            latest > currentBuild(ctx) -> 3
-                            else -> 2
-                        }
+            PlainRow("Check for updates") {
+                upd = 1
+                scope.launch {
+                    val latest = latestBuild()
+                    upd = when {
+                        latest == null -> 4
+                        latest > currentBuild(ctx) -> 3
+                        else -> 2
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(96.dp))
             Spacer(Modifier.navigationBarsPadding())
         }
     }
@@ -371,25 +361,37 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
 @Composable
 private fun Tile(label: String, icon: ImageVector, bg: Color, tint: Color, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(bg).clickable(onClick = onClick).padding(vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier.height(92.dp).clip(RoundedCornerShape(16.dp)).background(bg).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(36.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(32.dp))
         Spacer(Modifier.height(8.dp))
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 17.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+        Icon(icon, null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Normal, color = Color.White)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A clean list row: just the text and an arrow. No icon, no card. Used on the pages after Me. */
+@Composable
+private fun PlainRow(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(22.dp))
     }
 }
 
@@ -398,14 +400,12 @@ private fun MenuRow(label: String, icon: ImageVector, onClick: () -> Unit) {
 private fun LyricsDownloadRow(vm: PlayerVM) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(AutoLyrics.enabled(ctx)) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Refresh, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(16.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Text(
                 if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
-                fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f)
+                fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f)
             )
         }
         Switch(
@@ -423,8 +423,8 @@ private fun LyricsDownloadRow(vm: PlayerVM) {
 @Composable
 private fun SectionTitle(text: String) {
     Text(
-        text, Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp),
-        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f)
+        text, Modifier.padding(start = 32.dp, top = 14.dp, bottom = 6.dp),
+        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f)
     )
 }
 
@@ -432,7 +432,7 @@ private fun SectionTitle(text: String) {
 private fun MenuCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
-            .background(AppCard).padding(vertical = 6.dp),
+            .background(AppCard).padding(vertical = 4.dp),
         content = content
     )
 }
@@ -446,10 +446,8 @@ private fun FollowPage(onBack: () -> Unit) {
             Text(stringResource(R.string.t_follow_us), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-            MenuCard {
-                SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, icon) ->
-                    MenuRow(label, icon) { openUrl(ctx, url) }
-                }
+            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
+                PlainRow(label) { openUrl(ctx, url) }
             }
             Spacer(Modifier.height(24.dp))
             Spacer(Modifier.navigationBarsPadding())
@@ -465,15 +463,13 @@ private fun QuotesNovaSitePage(onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text("QuotesNova", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
             Text(
                 "These open quotesnova.com in your browser.",
-                Modifier.padding(horizontal = 4.dp, vertical = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f)
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f)
             )
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCard).padding(vertical = 6.dp)) {
-                QuotesNovaLinks.forEach { (label, url, icon) -> MenuRow(label, icon) { openUrl(ctx, url) } }
-            }
+            Spacer(Modifier.height(6.dp))
+            QuotesNovaLinks.forEach { (label, url, _) -> PlainRow(label) { openUrl(ctx, url) } }
             Spacer(Modifier.height(24.dp))
             Spacer(Modifier.navigationBarsPadding())
         }

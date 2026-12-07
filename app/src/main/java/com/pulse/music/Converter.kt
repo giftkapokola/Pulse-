@@ -195,11 +195,7 @@ fun ConverterPage(vm: PlayerVM, onBack: () -> Unit) {
         if (items.isEmpty()) {
             Spacer(Modifier.height(90.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(96.dp).clip(CircleShape).background(AppCard), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.MusicNote, null, tint = PulsePink, modifier = Modifier.size(48.dp))
-                }
-                Spacer(Modifier.height(24.dp))
-                Text("Add videos, convert video to audio", fontSize = 17.sp, color = Color.White, textAlign = TextAlign.Center)
+                                Text("Add videos, convert video to audio", fontSize = 17.sp, color = Color.White, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
                 Text("Saved to Music/Pulse as .m4a", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(28.dp))
@@ -213,7 +209,7 @@ fun ConverterPage(vm: PlayerVM, onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             items.forEach { item ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(AppCard).padding(horizontal = 16.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {

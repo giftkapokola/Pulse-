@@ -98,9 +98,9 @@ private val Faq = listOf(
 fun HelpFeedbackPage(onBack: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(AppBg)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("Help & Feedback", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Help & Feedback", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             HelpTab("FAQ", tab == 0, Modifier.weight(1f)) { tab = 0 }

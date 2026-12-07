@@ -66,14 +66,14 @@ fun applyNavBar(view: View, hide: Boolean) {
 
 @Composable
 internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val (wash, fade) = headerBrushes(vm.style)
+    // One plain look for every page after Me: black page, back arrow and title, no coloured header.
     Column(Modifier.fillMaxSize().background(AppBg)) {
         Row(
-            Modifier.fillMaxWidth().background(wash).background(fade).statusBarsPadding().padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -90,7 +90,7 @@ internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content:
 @Composable
 internal fun PageCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCard).padding(horizontal = 18.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         content = content
     )
 }
