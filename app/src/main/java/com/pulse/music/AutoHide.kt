@@ -1,27 +1,21 @@
 package com.pulse.music
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,95 +23,107 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-/** How long the mini player stays open with no touch before it shrinks to the disc. */
-private const val HIDE_AFTER_MS = 4000L
+/** How long the player controls stay with no touch before they fade out (only when "Auto-hide player controls" is on). */
+const val PLAYER_HIDE_AFTER_MS = 6000L
+
+/** Swipe up = next song, swipe down = previous song. Add this to the player while the controls are hidden. Tap shows the controls again. */
+fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, onTap: () -> Unit): Modifier = this
+    .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+    .pointerInput(Unit) {
+        var total = 0f
+        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+            onDragStart = { total = 0f },
+            onVerticalDrag = { _, amount -> total += amount },
+            onDragEnd = {
+                if (total <= -90f) onNext() else if (total >= 90f) onPrevious()
+                total = 0f
+            },
+            onDragCancel = { total = 0f }
+        )
+    }
 
 /**
- * The mini player with an optional auto-hide. When the setting is off it is the normal [MiniPlayer].
- * When it is on, the bar shrinks to a small spinning disc after [HIDE_AFTER_MS]; tap the disc to bring the bar back,
- * swipe it up for the next song, swipe it down for the previous song.
+ * The seek bar shown while the controls are hidden: a row of dots and short bars like a waveform. The part already played is
+ * coloured, and the pet stands on the bar at the current position. Drag or tap the bar to seek.
+ * [seed] makes every song get its own (fixed) bar pattern.
  */
 @Composable
-fun AutoHideMiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
-    if (!vm.miniAutoHide) {
-        MiniPlayer(vm, onOpen, onQueue)
-        return
+fun PetWaveSeek(
+    progress: Float,
+    playing: Boolean,
+    seed: Int,
+    onSeek: (Float) -> Unit,
+    onSeekDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ctx = LocalContext.current
+    val petRes = remember { ctx.resources.getIdentifier("pet_dog", "drawable", ctx.packageName) }
+    val density = LocalDensity.current
+    var widthPx by remember { mutableIntStateOf(1) }
+    val petSize = 64.dp
+
+    // the pet bobs up and down a little while the music plays
+    val bob = rememberInfiniteTransition(label = "petBob")
+    val bobY by bob.animateFloat(0f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "bob")
+    val lift = if (playing) -6f * bobY else 0f
+
+    val bars = 64
+    val heights = remember(seed) {
+        FloatArray(bars) { i -> 0.22f + 0.78f * abs(sin((i + 1) * 12.9898 + seed * 0.37).toFloat() * 0.5f + 0.5f * sin(i * 0.31f)) }
     }
-    var collapsed by remember { mutableStateOf(false) }
-    var touches by remember { mutableIntStateOf(0) }
+    val p = progress.coerceIn(0f, 1f)
 
-    // every touch on the open bar restarts the countdown
-    LaunchedEffect(collapsed, touches) {
-        if (!collapsed) {
-            delay(HIDE_AFTER_MS)
-            collapsed = true
-        }
-    }
-
-    AnimatedContent(
-        targetState = collapsed,
-        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.85f)) },
-        label = "miniHide"
-    ) { hidden ->
-        if (hidden) {
-            HiddenDisc(vm, onExpand = { collapsed = false; touches++ })
-        } else {
-            Box(
-                Modifier.pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                            touches++
-                        }
-                    }
-                }
-            ) { MiniPlayer(vm, onOpen, onQueue) }
-        }
-    }
-}
-
-@Composable
-private fun HiddenDisc(vm: PlayerVM, onExpand: () -> Unit) {
-    val item = vm.current ?: return
-    val haptic = LocalHapticFeedback.current
-    val threshold = with(LocalDensity.current) { 40.dp.toPx() }
-    val spin = rememberInfiniteTransition(label = "hiddenDisc")
-    val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "a")
-
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterEnd) {
-        Box(
-            Modifier.size(52.dp)
-                .rotate(if (vm.isPlaying) angle else 0f)
-                .clip(CircleShape).background(Color(0xFF111111))
-                .clickable(onClick = onExpand)
+    Box(modifier.fillMaxWidth().height(96.dp)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(40.dp).align(Alignment.BottomCenter)
+                .pointerInput(Unit) { detectTapGestures { o -> onSeek((o.x / widthPx).coerceIn(0f, 1f)); onSeekDone() } }
                 .pointerInput(Unit) {
-                    var drag = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { drag = 0f },
-                        onVerticalDrag = { change, amount -> change.consume(); drag += amount },
-                        onDragEnd = {
-                            if (drag <= -threshold) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.next() }       // swipe up = next
-                            else if (drag >= threshold) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.previous() } // swipe down = previous
-                            drag = 0f
-                        },
-                        onDragCancel = { drag = 0f }
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> onSeek((o.x / widthPx).coerceIn(0f, 1f)) },
+                        onHorizontalDrag = { change, _ -> onSeek((change.position.x / widthPx).coerceIn(0f, 1f)) },
+                        onDragEnd = { onSeekDone() },
+                        onDragCancel = { onSeekDone() }
                     )
-                },
-            contentAlignment = Alignment.Center
+                }
         ) {
-            Art(item.mediaMetadata.artworkUri, Modifier.size(38.dp), 19.dp)
-            Box(Modifier.size(10.dp).clip(CircleShape).background(Color.Black))
+            widthPx = size.width.roundToInt().coerceAtLeast(1)
+            val step = size.width / bars
+            val w = step * 0.42f
+            for (i in 0 until bars) {
+                val x = i * step + step / 2f
+                val played = (i + 0.5f) / bars <= p
+                val h = size.height * heights[i] * (if (played) 0.9f else 0.55f)
+                val dotOnly = !played && i % 2 == 0
+                val barH = if (dotOnly) w else h.coerceAtLeast(w)
+                drawRoundRect(
+                    color = if (played) Color(0xFFFFB199) else Color(0xFFFFB199).copy(alpha = 0.55f),
+                    topLeft = Offset(x - w / 2f, (size.height - barH) / 2f),
+                    size = Size(w, barH),
+                    cornerRadius = CornerRadius(w / 2f, w / 2f)
+                )
+            }
+        }
+        // the pet: a picture named pet_dog in res/drawable if there is one, otherwise a dog emoji
+        val petX = with(density) { (p * widthPx).roundToInt() - (petSize.toPx() / 2f).roundToInt() }
+        Box(Modifier.align(Alignment.TopStart).size(petSize).offset { IntOffset(petX, lift.dp.roundToPx()) }, contentAlignment = Alignment.Center) {
+            if (petRes != 0) Image(painterResource(petRes), null, Modifier.size(petSize), contentScale = ContentScale.Fit)
+            else Text("\uD83D\uDC36", fontSize = 40.sp)
         }
     }
 }

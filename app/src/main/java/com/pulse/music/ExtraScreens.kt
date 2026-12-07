@@ -221,9 +221,9 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             HorizontalDivider(color = HairLine)
 
             SwitchRow(
-                stringResource(R.string.mini_auto_hide), stringResource(R.string.mini_auto_hide_body),
-                vm.miniAutoHide
-            ) { vm.chooseMiniAutoHide(it) }
+                stringResource(R.string.player_auto_hide), stringResource(R.string.player_auto_hide_body),
+                vm.playerAutoHide
+            ) { vm.choosePlayerAutoHide(it) }
             HorizontalDivider(color = HairLine)
 
             SwitchRow(

@@ -36,6 +36,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -410,7 +413,7 @@ fun Shell(vm: PlayerVM) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 Column(Modifier.navigationBarsPadding()) {
-                    if (vm.current != null) AutoHideMiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
+                    if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
                 }
             }
         ) { pad ->
@@ -1495,6 +1498,15 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    var controlsHidden by remember { mutableStateOf(false) }
+    var touchTick by remember { mutableIntStateOf(0) }
+    // with "Auto-hide player controls" on, the buttons fade out after a few seconds without a touch
+    LaunchedEffect(controlsHidden, touchTick, vm.playerAutoHide) {
+        if (vm.playerAutoHide && !controlsHidden) {
+            delay(PLAYER_HIDE_AFTER_MS)
+            controlsHidden = true
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -1516,7 +1528,22 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val bigArt = rememberBigArt(vm)
 
     Surface(Modifier.fillMaxSize(), color = AppBg) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            touchTick++
+                        }
+                    }
+                }
+                .then(
+                    if (controlsHidden) Modifier.hiddenPlayerGestures(
+                        onNext = { vm.next() }, onPrevious = { vm.previous() }, onTap = { controlsHidden = false }
+                    ) else Modifier
+                )
+        ) {
             // Full-screen artwork backdrop inspired by the reference player. The other player styles blur it and show the cover on top.
             if (pStyle == "cover") Art(bigArt, Modifier.fillMaxSize(), 0.dp)
             else Art(bigArt, Modifier.fillMaxSize().blur(48.dp), 0.dp)
@@ -1547,7 +1574,9 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = Color.White.copy(alpha = .6f), fontSize = 12.sp)
                     }
-                    Spacer(Modifier.size(48.dp))
+                    IconButton(onClick = { controlsHidden = true }) {
+                        Icon(Icons.Filled.VisibilityOff, stringResource(R.string.hide_controls), tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(24.dp))
+                    }
                 }
                 // The cover fills the screen; the lyrics sit right on it. Swipe left for the full timed lyrics.
                 HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
@@ -1563,6 +1592,18 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 22.sp, bottomPad = 80.dp, lead = 2)
                     }
                 }
+                AnimatedVisibility(visible = controlsHidden, enter = fadeIn(), exit = fadeOut()) {
+                    PetWaveSeek(
+                        progress = (if (dragging) dragValue else position.toFloat()) / (if (duration > 0) duration.toFloat() else 1f),
+                        playing = vm.isPlaying,
+                        seed = (item?.mediaId ?: "").hashCode(),
+                        onSeek = { f -> dragging = true; dragValue = f * (if (duration > 0) duration.toFloat() else 1f) },
+                        onSeekDone = { vm.seekTo(dragValue.toLong()); position = dragValue.toLong(); dragging = false },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
+                    )
+                }
+                AnimatedVisibility(visible = !controlsHidden, enter = fadeIn(), exit = fadeOut()) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(2) { i ->
                         Box(
@@ -1633,6 +1674,8 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(18.dp))
+                }
+                }
             }
         }
     }
