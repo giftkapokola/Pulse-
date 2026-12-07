@@ -41,21 +41,28 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** How long the player controls stay with no touch before they fade out (only when "Auto-hide player controls" is on). */
-const val PLAYER_HIDE_AFTER_MS = 2500L
+const val PLAYER_HIDE_AFTER_MS = 1200L
 
 /** Swipe up = next song, swipe down = previous song. Add this to the player while the controls are hidden. Tap shows the controls again. */
 fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, onTap: () -> Unit): Modifier = this
     .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
     .pointerInput(Unit) {
         var total = 0f
+        var fired = false
+        val trigger = 40.dp.toPx()
         detectVerticalDragGestures(
-            onDragStart = { total = 0f },
-            onVerticalDrag = { _, amount -> total += amount },
-            onDragEnd = {
-                if (total <= -90f) onNext() else if (total >= 90f) onPrevious()
-                total = 0f
+            onDragStart = { total = 0f; fired = false },
+            onVerticalDrag = { change, amount ->
+                total += amount
+                // fires as soon as the finger has moved far enough, once per swipe: up = next, down = previous
+                if (!fired && abs(total) >= trigger) {
+                    fired = true
+                    change.consume()
+                    if (total < 0f) onNext() else onPrevious()
+                }
             },
-            onDragCancel = { total = 0f }
+            onDragEnd = { total = 0f; fired = false },
+            onDragCancel = { total = 0f; fired = false }
         )
     }
 

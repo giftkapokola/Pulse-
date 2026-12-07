@@ -1540,7 +1540,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 }
                 .then(
                     if (controlsHidden) Modifier.hiddenPlayerGestures(
-                        onNext = { vm.next() }, onPrevious = { vm.previous() }, onTap = { controlsHidden = false }
+                        onNext = { vm.next() }, onPrevious = { vm.previousSong() }, onTap = { controlsHidden = false }
                     ) else Modifier
                 )
         ) {

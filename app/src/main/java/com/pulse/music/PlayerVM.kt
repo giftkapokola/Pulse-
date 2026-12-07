@@ -513,6 +513,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun next() { controller?.seekToNextMediaItem() }
     fun previous() { controller?.seekToPrevious() }
+    /** Always goes to the previous song (seekToPrevious would only restart the current one after 3 seconds). */
+    fun previousSong() { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0L) } }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
     fun skipTo(index: Int) { controller?.seekTo(index, 0L) }
     fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
