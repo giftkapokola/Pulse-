@@ -64,6 +64,9 @@ class Prefs(ctx: Context) {
     var hideNav: Boolean
         get() = sp.getBoolean("hide_nav", false)
         set(v) { sp.edit().putBoolean("hide_nav", v).apply() }
+    var miniAutoHide: Boolean
+        get() = sp.getBoolean("mini_auto_hide", false)
+        set(v) { sp.edit().putBoolean("mini_auto_hide", v).apply() }
     var eqCustom: String
         get() = sp.getString("eq_custom", "[]") ?: "[]"
         set(v) { sp.edit().putString("eq_custom", v).apply() }

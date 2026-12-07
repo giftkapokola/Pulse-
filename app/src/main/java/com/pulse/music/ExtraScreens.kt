@@ -221,6 +221,12 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
             HorizontalDivider(color = HairLine)
 
             SwitchRow(
+                stringResource(R.string.mini_auto_hide), stringResource(R.string.mini_auto_hide_body),
+                vm.miniAutoHide
+            ) { vm.chooseMiniAutoHide(it) }
+            HorizontalDivider(color = HairLine)
+
+            SwitchRow(
                 stringResource(R.string.vol_norm), stringResource(R.string.vol_norm_body),
                 ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
             ) { vm.setFx("norm", if (it) 1 else 0) }

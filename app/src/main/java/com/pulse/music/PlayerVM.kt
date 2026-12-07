@@ -183,6 +183,8 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     var hideNav by mutableStateOf(prefs.hideNav); private set
     fun chooseHideNav(on: Boolean) { hideNav = on; prefs.hideNav = on }
+    var miniAutoHide by mutableStateOf(prefs.miniAutoHide); private set
+    fun chooseMiniAutoHide(on: Boolean) { miniAutoHide = on; prefs.miniAutoHide = on }
 
     // equalizer presets the user saved (name + one level per band)
     var customPresets by mutableStateOf(loadCustomPresets()); private set

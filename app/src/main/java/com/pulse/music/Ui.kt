@@ -410,7 +410,7 @@ fun Shell(vm: PlayerVM) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 Column(Modifier.navigationBarsPadding()) {
-                    if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
+                    if (vm.current != null) AutoHideMiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
                 }
             }
         ) { pad ->
