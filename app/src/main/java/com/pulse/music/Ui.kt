@@ -1592,7 +1592,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 22.sp, bottomPad = 80.dp, lead = 2)
                     }
                 }
-                AnimatedVisibility(visible = controlsHidden, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(visible = controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
                     PetWaveSeek(
                         progress = (if (dragging) dragValue else position.toFloat()) / (if (duration > 0) duration.toFloat() else 1f),
                         playing = vm.isPlaying,
@@ -1602,7 +1602,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
                     )
                 }
-                AnimatedVisibility(visible = !controlsHidden, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(visible = !controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(2) { i ->

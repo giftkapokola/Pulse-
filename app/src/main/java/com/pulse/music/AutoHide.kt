@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** How long the player controls stay with no touch before they fade out (only when "Auto-hide player controls" is on). */
-const val PLAYER_HIDE_AFTER_MS = 6000L
+const val PLAYER_HIDE_AFTER_MS = 2500L
 
 /** Swipe up = next song, swipe down = previous song. Add this to the player while the controls are hidden. Tap shows the controls again. */
 fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, onTap: () -> Unit): Modifier = this
