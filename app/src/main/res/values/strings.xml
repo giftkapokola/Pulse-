@@ -47,7 +47,7 @@
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_body">Jumps over silent gaps at the start, middle and end of songs.</string>
     <string name="player_auto_hide">Auto-hide player controls</string>
-    <string name="player_auto_hide_body">After a few seconds the buttons fade out and you see the cover, the lyrics and the waveform with your pet. Swipe up for the next song, swipe down for the previous one, tap to bring the buttons back.</string>
+    <string name="player_auto_hide_body">After 2.5 seconds the buttons fade out and you see the cover, the lyrics and the waveform with your pet. Swipe up for the next song, swipe down for the previous one, tap to bring the buttons back.</string>
     <string name="hide_controls">Hide controls</string>
     <string name="hide_nav">Hide system navigation</string>
     <string name="hide_nav_body">Cleans up the pages. Swipe up from the bottom to show the bar.</string>
