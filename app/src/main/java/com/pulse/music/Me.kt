@@ -175,14 +175,14 @@ private fun playingTime(ms: Long): String {
 }
 
 /** Pages opened from Settings go back to Settings, everything else goes back to Me. */
-private val SETTINGS_SUBPAGES = setOf(1, 4, 5, 8, 10, 11, 12, 13, 14, 15, 16, 17)
+private val SETTINGS_SUBPAGES = setOf(1, 4, 5, 8, 11, 12, 15, 16, 17, 20)
 private fun backTarget(page: Int) = if (page in SETTINGS_SUBPAGES) 19 else 0
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 0 = Me, 1 = playback, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs,
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
-    // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback
+    // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback, 22 = audio converter
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page != 0) { page = backTarget(page) }
     when (page) {
@@ -205,8 +205,9 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         17 -> DrivePage(vm) { page = backTarget(17) }
         18 -> AccountPage(vm, onBackup = { page = 9 }) { page = 0 }
         19 -> SettingsHubPage(vm, onOpen = { page = it }) { page = 0 }
-        20 -> PersonalizationPage(vm) { page = 0 }
+        20 -> PersonalizationPage(vm) { page = backTarget(20) }
         21 -> HelpFeedbackPage { page = 0 }
+        22 -> ConverterPage(vm) { page = 0 }
         else -> MeMain(vm, onBack) { page = it }
     }
 }
@@ -268,17 +269,23 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile(stringResource(R.string.style_center), Icons.Filled.Checkroom, Color(0xFF4A3550), Color(0xFFFF8A5C), Modifier.weight(1f)) { openPage(6) }
             Tile(stringResource(R.string.scan_songs), Icons.Filled.Refresh, Color(0xFF2E4A3C), Color(0xFF5CE08A), Modifier.weight(1f)) { openPage(7) }
-            Tile(stringResource(R.string.equalizer), Icons.Filled.Equalizer, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(2) }
+            Tile("Audio Convert", Icons.Filled.MusicNote, Color(0xFF2F3E55), Color(0xFF5CA8FF), Modifier.weight(1f)) { openPage(22) }
         }
         Spacer(Modifier.height(16.dp))
 
-        // one short menu: everything else lives under Settings
+        // two short groups: your music first, then the app. Everything else lives under Settings.
         MenuCard {
-            MenuRow("Personalization", Icons.Filled.Checkroom) { openPage(20) }
-            MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
+            MenuRow(stringResource(R.string.equalizer), Icons.Filled.Equalizer) { openPage(2) }
+            MenuRow("Pulse Replay", Icons.Filled.Star) { openPage(14) }
+            MenuRow("Listening stats", Icons.Filled.Timer) { openPage(10) }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
             MenuRow("Backup and restore", Icons.Filled.Refresh) { openPage(9) }
+        }
+        Spacer(Modifier.height(16.dp))
+        MenuCard {
+            MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
             MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
+            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
             MenuRow("Help and feedback", Icons.Filled.Email) { openPage(21) }
             MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
@@ -300,36 +307,25 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
             Text(stringResource(R.string.t_settings), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            SectionTitle("Music")
+            SectionTitle("Playback")
             MenuCard {
                 MenuRow(stringResource(R.string.playback_settings), Icons.Filled.Settings) { onOpen(1) }
                 MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
                 MenuRow("Hide short songs", Icons.Filled.Timer) { onOpen(8) }
                 LyricsDownloadRow(vm)
-                MenuRow("Google Drive (optional)", Icons.Filled.Language) { onOpen(17) }
             }
-            SectionTitle("Your listening")
+            SectionTitle("Appearance")
             MenuCard {
-                MenuRow("Pulse Replay", Icons.Filled.Star) { onOpen(14) }
-                MenuRow("Listening stats", Icons.Filled.Equalizer) { onOpen(10) }
-            }
-            SectionTitle("Look")
-            MenuCard {
+                MenuRow("Personalization", Icons.Filled.Checkroom) { onOpen(20) }
                 MenuRow("Dark theme", Icons.Filled.Bedtime) { onOpen(16) }
                 MenuRow("Font", Icons.Filled.Checkroom) { onOpen(15) }
                 MenuRow(stringResource(R.string.language), Icons.Filled.Language) { onOpen(4) }
             }
-            SectionTitle("Quotes")
+            SectionTitle("More")
             MenuCard {
                 MenuRow("Daily quote and widget", Icons.Filled.Notifications) { onOpen(11) }
                 MenuRow("QuotesNova website", Icons.Filled.Language) { onOpen(12) }
-            }
-            SectionTitle("Community")
-            MenuCard {
-                MenuRow("Follow us", Icons.Filled.Favorite) { onOpen(13) }
-            }
-            SectionTitle("App")
-            MenuCard {
+                MenuRow("Google Drive (optional)", Icons.Filled.Language) { onOpen(17) }
                 MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
                 }
