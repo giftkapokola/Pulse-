@@ -38,6 +38,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
@@ -301,33 +314,43 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(stringResource(R.string.t_settings), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 12.dp)) {
-            PlainRow(stringResource(R.string.equalizer)) { onOpen(2) }
-            PlainRow(stringResource(R.string.playback_settings)) { onOpen(1) }
-            PlainRow(stringResource(R.string.sleep_timer)) { onOpen(5) }
-            PlainRow("Hide short songs") { onOpen(8) }
-            LyricsDownloadRow(vm)
-            PlainRow("Pulse Replay") { onOpen(14) }
-            PlainRow("Listening stats") { onOpen(10) }
-            PlainRow("Backup and restore") { onOpen(9) }
-            PlainRow("Personalization") { onOpen(20) }
-            PlainRow("Dark theme") { onOpen(16) }
-            PlainRow("Font") { onOpen(15) }
-            PlainRow(stringResource(R.string.language)) { onOpen(4) }
-            PlainRow("Daily quote and widget") { onOpen(11) }
-            PlainRow("QuotesNova website") { onOpen(12) }
-            PlainRow("Google Drive (optional)") { onOpen(17) }
-            PlainRow(stringResource(R.string.app_settings)) {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 12.dp)) {
+            SettingsGroup("Playback") {
+                MenuRow(stringResource(R.string.equalizer), Icons.Filled.Equalizer) { onOpen(2) }
+                MenuRow(stringResource(R.string.playback_settings), Icons.Filled.PlayCircle) { onOpen(1) }
+                MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
             }
-            PlainRow("Check for updates") {
-                upd = 1
-                scope.launch {
-                    val latest = latestBuild()
-                    upd = when {
-                        latest == null -> 4
-                        latest > currentBuild(ctx) -> 3
-                        else -> 2
+            SettingsGroup("Library") {
+                MenuRow("Hide short songs", Icons.Filled.VisibilityOff) { onOpen(8) }
+                LyricsDownloadRow(vm)
+                MenuRow("Backup and restore", Icons.Filled.Backup) { onOpen(9) }
+                MenuRow("Google Drive (optional)", Icons.Filled.Cloud) { onOpen(17) }
+            }
+            SettingsGroup("Insights") {
+                MenuRow("Pulse Replay", Icons.Filled.Replay) { onOpen(14) }
+                MenuRow("Listening stats", Icons.Filled.BarChart) { onOpen(10) }
+            }
+            SettingsGroup("Look and language") {
+                MenuRow("Personalization", Icons.Filled.Palette) { onOpen(20) }
+                MenuRow("Dark theme", Icons.Filled.DarkMode) { onOpen(16) }
+                MenuRow("Font", Icons.Filled.TextFields) { onOpen(15) }
+                MenuRow(stringResource(R.string.language), Icons.Filled.Language) { onOpen(4) }
+            }
+            SettingsGroup("More") {
+                MenuRow("Daily quote and widget", Icons.Filled.FormatQuote) { onOpen(11) }
+                MenuRow("QuotesNova website", Icons.Filled.Public) { onOpen(12) }
+                MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+                }
+                MenuRow("Check for updates", Icons.Filled.SystemUpdate) {
+                    upd = 1
+                    scope.launch {
+                        val latest = latestBuild()
+                        upd = when {
+                            latest == null -> 4
+                            latest > currentBuild(ctx) -> 3
+                            else -> 2
+                        }
                     }
                 }
             }
@@ -400,12 +423,14 @@ private fun PlainRow(label: String, onClick: () -> Unit) {
 private fun LyricsDownloadRow(vm: PlayerVM) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(AutoLyrics.enabled(ctx)) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Subtitles, null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 16.sp, fontWeight = FontWeight.Normal, color = Color.White)
             Text(
                 if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
-                fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f)
+                fontSize = 12.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = 0.5f)
             )
         }
         Switch(
@@ -426,6 +451,16 @@ private fun SectionTitle(text: String) {
         text, Modifier.padding(start = 32.dp, top = 14.dp, bottom = 6.dp),
         fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f)
     )
+}
+
+/** A small grey title above a rounded card, so the long settings list reads in clear groups. */
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(
+        title, Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
+        fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.55f)
+    )
+    MenuCard(content)
 }
 
 @Composable
