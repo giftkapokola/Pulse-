@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +48,7 @@ fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, on
     .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
     .pointerInput(Unit) {
         var total = 0f
-        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+        detectVerticalDragGestures(
             onDragStart = { total = 0f },
             onVerticalDrag = { _, amount -> total += amount },
             onDragEnd = {
