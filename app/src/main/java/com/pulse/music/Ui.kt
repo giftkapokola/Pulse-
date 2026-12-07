@@ -35,7 +35,12 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -336,7 +341,7 @@ fun Root(vm: PlayerVM) {
     }
 }
 
-private class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist, 3 folder, 4 genre, 5 auto playlist
+private data class Detail(val kind: Int, val key: String) // 0 album (key = album id), 1 artist, 2 playlist, 3 folder, 4 genre, 5 auto playlist
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -420,9 +425,29 @@ fun Shell(vm: PlayerVM) {
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize().nestedScroll(hideOnScroll)) {
                 val d = detail
-                if (showMe) {
+                // Pages fade and slide a little instead of cutting: Home <-> Me, Search and the album / artist / playlist pages.
+                val screenKind = if (showMe) 1 else if (searching) 2 else if (d != null) 3 else 0
+                AnimatedContent(
+                    targetState = ScreenTarget(screenKind, d),
+                    modifier = Modifier.fillMaxSize(),
+                    contentKey = { it.kind },
+                    label = "screen",
+                    transitionSpec = {
+                        val spec = if (targetState.kind != 0) {
+                            (slideInHorizontally(androidx.compose.animation.core.tween(260)) { it / 8 } + fadeIn(androidx.compose.animation.core.tween(240))) togetherWith
+                                fadeOut(androidx.compose.animation.core.tween(120))
+                        } else {
+                            fadeIn(androidx.compose.animation.core.tween(240)) togetherWith
+                                (slideOutHorizontally(androidx.compose.animation.core.tween(220)) { it / 8 } + fadeOut(androidx.compose.animation.core.tween(180)))
+                        }
+                        spec.using(SizeTransform(clip = false))
+                    }
+                ) { cur ->
+                when (cur.kind) {
+                1 -> {
                     MeScreen(vm, onBack = { showMe = false })
-                } else if (searching) {
+                }
+                2 -> {
                     SearchScreen(
                         vm, query, { query = it }, visibleSongs, onClose = { query = ""; searching = false }, onAdd = { pickSong = it },
                         onOpenAlbum = { query = ""; searching = false; detailKind = 0; detailKey = it.toString() },
@@ -430,11 +455,14 @@ fun Shell(vm: PlayerVM) {
                         onOpenPlaylist = { query = ""; searching = false; detailKind = 2; detailKey = it },
                         onOpenGenre = { query = ""; searching = false; detailKind = 4; detailKey = it }
                     )
-                } else if (d != null) {
-                    Column(Modifier.statusBarsPadding().fillMaxSize()) {
-                        DetailScreen(vm, d, onBack = { detailKind = -1 }, onAdd = { pickSong = it }, onRenamed = { detailKey = it })
+                }
+                3 -> {
+                    val dd = cur.detail
+                    if (dd != null) Column(Modifier.statusBarsPadding().fillMaxSize()) {
+                        DetailScreen(vm, dd, onBack = { detailKind = -1 }, onAdd = { pickSong = it }, onRenamed = { detailKey = it })
                     }
-                } else {
+                }
+                else -> Column(Modifier.fillMaxSize()) {
                     // gradient header: title, search, tabs, play / shuffle / count / sort
                     Column(Modifier.fillMaxWidth().background(washBrush).background(fadeBrush).statusBarsPadding().padding(bottom = 4.dp)) {
                         run {
@@ -502,6 +530,8 @@ fun Shell(vm: PlayerVM) {
                         }
                     }
                 }
+                }
+                }
             }
         }
 
@@ -561,6 +591,9 @@ private fun menuFor(vm: PlayerVM, song: Song, onAdd: (Song) -> Unit, extra: List
 }
 
 object DetailsHost { var song by mutableStateOf<Song?>(null) }
+
+/** Which full page is showing (0 Home, 1 Me, 2 Search, 3 detail). The detail travels with it so the old page can finish animating out. */
+private data class ScreenTarget(val kind: Int, val detail: Detail?)
 
 /** The songs picked by long-pressing a row. While any are picked, taps add / remove songs instead of playing. */
 object SelectionHost {

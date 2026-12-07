@@ -334,15 +334,15 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
 
 // ---- about ---------------------------------------------------------------------------------------------
 
+/** One plain row of the About page: label on the left, arrow on the right. */
 @Composable
-private fun AboutRow(label: String, value: String = "", onClick: (() -> Unit)? = null) {
+private fun AboutLine(label: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
-        if (value.isNotEmpty()) Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
-        if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(28.dp))
     }
 }
 
@@ -350,58 +350,55 @@ private fun AboutRow(label: String, value: String = "", onClick: (() -> Unit)? =
 fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (t: Throwable) { "" }
-    PageFrame(vm, "About", onBack) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(96.dp).clip(CircleShape).background(Brush.linearGradient(HeaderStyles[vm.style.coerceIn(0, HeaderStyles.lastIndex)].colors)),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(56.dp)) }
-            Spacer(Modifier.height(14.dp))
-            Text("Pulse Music", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.t_about_tagline), fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
-            Spacer(Modifier.height(2.dp))
-            Text(stringResource(R.string.version_fmt, version ?: ""), fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f))
+    val glow = Color(0xFF9B5CFF)   // the purple of the app icon
+    Column(Modifier.fillMaxSize().background(AppBg)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text("About us", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
-        Spacer(Modifier.height(8.dp))
-        PageCard {
-            Text(
-                "Pulse Music is a music player for Android. It plays the songs already on your phone, with no account and no internet needed.",
-                color = Color.White, fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.padding(vertical = 12.dp)
-            )
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            Text(
-                "Equalizer and sound effects, lyrics, playlists, sleep timer, themes, home-screen widgets and a daily quote from QuotesNova.",
-                color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(vertical = 12.dp)
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        PageCard {
-            Text(stringResource(R.string.t_privacy), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-            Text(
-                stringResource(R.string.about_privacy),
-                color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        PageCard {
-            AboutRow("QuotesNova website") { openUrl(ctx, "https://www.quotesnova.com") }
-            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                AboutRow(label) { openUrl(ctx, url) }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            // app icon with a soft glow behind it, then the name and version
+            Box(Modifier.fillMaxWidth().height(340.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(340.dp).background(
+                        Brush.radialGradient(listOf(glow.copy(alpha = 0.45f), glow.copy(alpha = 0.16f), Color.Transparent))
+                    )
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(112.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF121212)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher_foreground), null,
+                            Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.height(26.dp))
+                    Text("Pulse Music", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Text(version ?: "", fontSize = 17.sp, color = Color.White.copy(alpha = 0.5f))
+                }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            AboutRow("Send feedback", FEEDBACK_EMAIL) { sendFeedback(ctx) }
+            Spacer(Modifier.height(4.dp))
+            AboutLine("QuotesNova website") { openUrl(ctx, "https://www.quotesnova.com") }
+            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
+                AboutLine(label) { openUrl(ctx, url) }
+            }
+            AboutLine("Send feedback") { sendFeedback(ctx) }
+            AboutLine("Privacy Policy") { openUrl(ctx, "https://privacy.pulsemusic.quotesnova.com") }
+            AboutLine("Terms of Use") { openUrl(ctx, "https://terms.pulsemusic.quotesnova.com") }
+            Text(
+                "\u00A9 2026 QuotesNova",
+                Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.navigationBarsPadding())
         }
-        Spacer(Modifier.height(16.dp))
-        PageCard {
-            AboutRow(stringResource(R.string.version_label), version ?: "")
-        }
-        Text(
-            "\u00A9 2026 QuotesNova",
-            Modifier.fillMaxWidth().padding(vertical = 20.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp
-        )
     }
 }
 
