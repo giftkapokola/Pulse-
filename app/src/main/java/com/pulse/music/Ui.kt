@@ -177,6 +177,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1501,10 +1502,13 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var controlsHidden by remember { mutableStateOf(false) }
     var touchTick by remember { mutableIntStateOf(0) }
     // with "Auto-hide player controls" on, the buttons fade out after a few seconds without a touch
-    LaunchedEffect(controlsHidden, touchTick, vm.playerAutoHide) {
+    LaunchedEffect(controlsHidden, vm.playerAutoHide) {
         if (vm.playerAutoHide && !controlsHidden) {
-            delay(PLAYER_HIDE_AFTER_MS)
-            controlsHidden = true
+            // every touch restarts the countdown; reading touchTick only here keeps the player from recomposing on each pointer event
+            snapshotFlow { touchTick }.collectLatest {
+                delay(PLAYER_HIDE_AFTER_MS)
+                controlsHidden = true
+            }
         }
     }
 

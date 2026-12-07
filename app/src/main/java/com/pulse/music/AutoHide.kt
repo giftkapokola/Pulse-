@@ -9,7 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +29,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -43,28 +46,33 @@ import kotlin.math.sin
 /** How long the player controls stay with no touch before they fade out (only when "Auto-hide player controls" is on). */
 const val PLAYER_HIDE_AFTER_MS = 1200L
 
-/** Swipe up = next song, swipe down = previous song. Add this to the player while the controls are hidden. Tap shows the controls again. */
+/**
+ * Swipe up = next song, swipe down = previous song. Add this to the player while the controls are hidden. Tap shows the controls again.
+ * The swipe is watched on the Initial pass, so the pager and the lyrics list cannot take the touch first, and it counts every
+ * movement since the finger went down (not only what is left after the touch slop).
+ */
 fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, onTap: () -> Unit): Modifier = this
-    .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
     .pointerInput(Unit) {
-        var total = 0f
-        var fired = false
         val trigger = 40.dp.toPx()
-        detectVerticalDragGestures(
-            onDragStart = { total = 0f; fired = false },
-            onVerticalDrag = { change, amount ->
-                total += amount
-                // fires as soon as the finger has moved far enough, once per swipe: up = next, down = previous
-                if (!fired && abs(total) >= trigger) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var total = Offset.Zero
+            var fired = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                total += change.positionChange()
+                // mostly vertical and far enough: up = next, down = previous, once per swipe
+                if (!fired && abs(total.y) >= trigger && abs(total.y) > abs(total.x) * 1.5f) {
                     fired = true
-                    change.consume()
-                    if (total < 0f) onNext() else onPrevious()
+                    if (total.y < 0f) onNext() else onPrevious()
                 }
-            },
-            onDragEnd = { total = 0f; fired = false },
-            onDragCancel = { total = 0f; fired = false }
-        )
+                if (fired) event.changes.forEach { it.consume() }
+            }
+        }
     }
+    .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
 
 /**
  * The seek bar shown while the controls are hidden: a row of dots and short bars like a waveform. The part already played is
