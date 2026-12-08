@@ -11,6 +11,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: PlayerVM by viewModels()
@@ -41,6 +45,11 @@ class MainActivity : ComponentActivity() {
         }
         handleOpenIntent(intent)
         NewSongNotifier.schedule(this)
+        // Auto backup (Account page): when a backup is due, save it a little after the app has opened
+        lifecycleScope.launch(Dispatchers.IO) {
+            delay(15_000)
+            AutoBackup.runIfDue(applicationContext, vm)
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

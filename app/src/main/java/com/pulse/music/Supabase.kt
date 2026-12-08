@@ -151,6 +151,18 @@ object SupabaseAuth {
         }
     }
 
+    /** Blocks. Ends every session of this account on every phone, this one included. */
+    fun signOutEverywhere(ctx: Context): AuthResult = guard {
+        val token = validToken(ctx) ?: return@guard AuthResult(false, "Please sign in again, then retry.")
+        val r = call("POST", "/auth/v1/logout?scope=global", JSONObject(), token)
+        if (r.status in 200..299) {
+            clear(ctx)
+            AuthResult(true)
+        } else {
+            fail(r)
+        }
+    }
+
     /** Blocks. Permanently deletes the account and its cloud data (needs delete_my_account from the SQL file). */
     fun deleteAccount(ctx: Context): AuthResult = guard {
         val token = validToken(ctx) ?: return@guard AuthResult(false, "Please sign in again, then retry.")

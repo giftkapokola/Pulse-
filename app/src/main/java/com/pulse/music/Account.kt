@@ -168,11 +168,12 @@ fun AccountAvatar(p: Profile, size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
+fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, onStats: () -> Unit = {}, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     AccountState.ensureLoaded(app)
     SupabaseAuth.ensureLoaded(app)
+    AccountPlus.ensureLoaded(app)
     val p = AccountState.profile
     val cloud = SupabaseAuth.signedIn
     val scope = rememberCoroutineScope()
@@ -184,6 +185,9 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
     var info by remember { mutableStateOf("") }
     var confirmOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmAll by remember { mutableStateOf(false) }
+    var userField by remember { mutableStateOf(AccountPlus.username) }
+    var bioField by remember { mutableStateOf(AccountPlus.bio) }
 
     // Make sure the saved session is still valid; if the server ended it, drop the "cloud" flag too.
     LaunchedEffect(Unit) {
@@ -285,6 +289,11 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             if (p.signedIn && !editing) {
                 Text(p.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                if (AccountPlus.username.isNotBlank()) Text("@" + AccountPlus.username, fontSize = 15.sp, color = PulsePink)
+                if (AccountPlus.bio.isNotBlank()) Text(
+                    AccountPlus.bio, Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp), fontSize = 14.sp, lineHeight = 20.sp,
+                    textAlign = TextAlign.Center, color = Color.White.copy(alpha = 0.8f)
+                )
                 if (p.email.isNotEmpty()) Text(p.email, fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
                 Text(
                     if (cloud) "Signed in with Google" else "Profile on this phone",
@@ -302,6 +311,17 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                     nameField, { nameField = it.take(40) }, Modifier.fillMaxWidth().padding(top = 8.dp),
                     singleLine = true, label = { Text(stringResource(R.string.t_your_name)) }
                 )
+                OutlinedTextField(
+                    userField, { userField = it.take(20).filter { c -> c.isLetterOrDigit() && c.code < 128 || c == '_' || c == '.' } },
+                    Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    label = { Text("Username (optional)") }, prefix = { Text("@") },
+                    isError = !AccountPlus.validUsername(userField),
+                    supportingText = { Text(if (AccountPlus.validUsername(userField)) "Letters, numbers, _ and . only. Shown on your profile card." else "Use 3 to 20 letters, numbers, _ or .") }
+                )
+                OutlinedTextField(
+                    bioField, { bioField = it.take(120) }, Modifier.fillMaxWidth().padding(top = 4.dp), maxLines = 3,
+                    label = { Text("Bio (optional)") }, supportingText = { Text("${bioField.length}/120") }
+                )
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (photoField.isEmpty()) "Choose a photo" else "Change photo", color = Color.White)
@@ -315,9 +335,10 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Button(
-                enabled = nameField.isNotBlank(),
+                enabled = nameField.isNotBlank() && AccountPlus.validUsername(userField),
                 onClick = {
                     AccountState.save(app, p.copy(name = nameField.trim(), photo = photoField))
+                    AccountPlus.saveText(app, userField, bioField)
                     editing = false
                     status = ""
                 },
@@ -329,7 +350,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                     if (photoField.isNotEmpty() && photoField != p.photo) {
                         try { Uri.parse(photoField).path?.let { File(it).delete() } } catch (t: Throwable) { }
                     }
-                    nameField = p.name; photoField = p.photo; editing = false
+                    nameField = p.name; photoField = p.photo; userField = AccountPlus.username; bioField = AccountPlus.bio; editing = false
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.t_cancel), color = Color.White.copy(alpha = 0.7f)) }
@@ -352,19 +373,38 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 }
             }
         } else {
+            StatsAndBadges(vm, onReplay, onStats)
+            Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
                 ) { Text(stringResource(R.string.t_edit_profile), color = Color.White) }
+                OutlinedButton(
+                    onClick = {
+                        val st = computeStats(vm)
+                        ProfileCard.share(ctx, p, AccountPlus.username, AccountPlus.bio, st, badgesFor(vm, st))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Share my profile card", color = Color.White) }
                 if (!cloud) {
                     OutlinedButton(enabled = !busy, onClick = { google() }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.t_continue_google), color = Color.White)
                     }
                 }
-                OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
-                }
+            }
+            AccountSection("Your data")
+            OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
+            }
+            SettingsTransferCard(vm)
+            AutoBackupCard(vm)
+            AccountSection("Storage")
+            StorageCard()
+            AccountSection("Security")
+            DevicesCard(cloud) { confirmAll = true }
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = { confirmOut = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.t_sign_out), color = Color.White)
                 }
@@ -400,10 +440,35 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                 TextButton(onClick = {
                     SupabaseAuth.signOut(app)
                     AccountState.signOut(app)
-                    nameField = ""; photoField = ""; confirmOut = false
+                    AccountPlus.clearProfileText(app)
+                    nameField = ""; photoField = ""; userField = ""; bioField = ""; confirmOut = false
                 }) { Text(stringResource(R.string.t_sign_out)) }
             },
             dismissButton = { TextButton(onClick = { confirmOut = false }) { Text(stringResource(R.string.t_cancel)) } }
+        )
+    }
+
+    if (confirmAll) {
+        AlertDialog(
+            onDismissRequest = { confirmAll = false },
+            title = { Text("Sign out everywhere?") },
+            text = { Text("This ends your Pulse sign-in on every phone, including this one. Your music, playlists and settings on each phone are not affected.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmAll = false
+                    scope.launch {
+                        busy = true; status = ""; info = ""
+                        val r = withContext(Dispatchers.IO) { SupabaseAuth.signOutEverywhere(app) }
+                        busy = false
+                        if (r.ok) {
+                            AccountState.signOut(app); AccountPlus.clearProfileText(app)
+                            nameField = ""; photoField = ""; userField = ""; bioField = ""
+                            info = "You were signed out everywhere."
+                        } else status = r.error
+                    }
+                }) { Text("Sign out everywhere", color = MaterialThemeError()) }
+            },
+            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text(stringResource(R.string.t_cancel)) } }
         )
     }
 
@@ -423,7 +488,8 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onBack: () -> Unit) {
                         busy = false
                         if (r.ok) {
                             AccountState.signOut(app)
-                            nameField = ""; photoField = ""
+                            AccountPlus.clearProfileText(app)
+                            nameField = ""; photoField = ""; userField = ""; bioField = ""
                             info = "Your account was deleted."
                         } else {
                             status = r.error

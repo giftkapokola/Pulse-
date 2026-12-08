@@ -232,6 +232,7 @@ private fun playingTime(ms: Long): String {
 private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20, 23, 24, 25, 26, 27, 28, 29)
 private val ABOUT_SUBPAGES = setOf(PAGE_ABOUT_INFO, PAGE_WHATS_NEW, PAGE_FEATURES, PAGE_OSS, PAGE_COPYRIGHT, PAGE_LEGAL)
 private fun backTarget(page: Int, from: Int = 0) = when {
+    from == 18 && (page == 9 || page == 10 || page == 14) -> 18 // opened from the Account page: go back there
     page in ABOUT_SUBPAGES -> 3
     page in SETTINGS_SUBPAGES -> 19
     (page == 3 || page == 9 || page == 21) && from == 19 -> 19
@@ -270,7 +271,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         15 -> FontPage(vm) { page = back(15) }
         16 -> AppearancePage(vm) { page = back(16) }
         17 -> DrivePage(vm) { page = back(17) }
-        18 -> AccountPage(vm, onBackup = { go(9) }) { page = 0 }
+        18 -> AccountPage(vm, onBackup = { go(9) }, onReplay = { go(14) }, onStats = { go(10) }) { page = 0 }
         19 -> SettingsHubPage(vm, onOpen = { go(it) }) { page = 0 }
         20 -> PersonalizationPage(vm) { page = back(20) }
         21 -> HelpFeedbackPage(startTab = helpTab) { page = back(21) }
