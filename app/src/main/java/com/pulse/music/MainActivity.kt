@@ -32,6 +32,24 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Crash log: saved to Downloads (Android 10+) so it can be read without a computer
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        val appContext = applicationContext
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "pulse-crash-${System.currentTimeMillis()}.txt")
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    }
+                    val resolver = appContext.contentResolver
+                    resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { uri ->
+                        resolver.openOutputStream(uri)?.use { it.write(error.stackTraceToString().toByteArray()) }
+                    }
+                }
+            } catch (t: Throwable) { }
+            previous?.uncaughtException(thread, error)
+        }
         super.onCreate(savedInstanceState)
         FontStore.load(this)
         ThemeMode.load(this)
