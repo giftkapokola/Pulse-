@@ -2,4 +2,6 @@
 <paths>
     <!-- quote / lyric pictures are written to cache/share before sharing -->
     <cache-path name="share" path="share/" />
+    <!-- the update APK is downloaded to cache/updates before it is installed -->
+    <cache-path name="updates" path="updates/" />
 </paths>
