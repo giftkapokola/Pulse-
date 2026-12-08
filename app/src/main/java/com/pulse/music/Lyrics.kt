@@ -64,6 +64,19 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 
 /** One word with its own start time (from enhanced .lrc files that carry <mm:ss.xx> tags). */
 data class LrcWord(val timeMs: Long, val text: String)
@@ -83,16 +96,23 @@ object LrcLib {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun get(url: String): String? {
+    private fun get(url: String, retried: Boolean = false): String? {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10000
             c.readTimeout = 15000
             c.setRequestProperty("User-Agent", UA)
-            return when (c.responseCode) {
+            return when (val code = c.responseCode) {
                 200 -> c.inputStream.bufferedReader().use { it.readText() }
                 400, 404 -> null
-                else -> throw java.io.IOException("HTTP " + c.responseCode)
+                429, 502, 503, 504 -> {
+                    // the service is busy: wait once (honouring Retry-After) and try again before giving up
+                    if (retried) throw java.io.IOException("HTTP $code")
+                    val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 2L).coerceIn(1L, 8L)
+                    Thread.sleep(wait * 1000)
+                    get(url, true)
+                }
+                else -> throw java.io.IOException("HTTP $code")
             }
         } finally {
             c.disconnect()
@@ -105,32 +125,105 @@ object LrcLib {
         instrumental = o.optBoolean("instrumental", false)
     )
 
-    fun fetch(title: String, artist: String, album: String, durationSec: Long): LyricsResult? {
-        val hasArtist = artist.isNotBlank() && !artist.startsWith("unknown", true)
-        if (hasArtist) {
-            var q = "track_name=" + enc(title) + "&artist_name=" + enc(artist)
-            if (album.isNotBlank()) q += "&album_name=" + enc(album)
-            if (durationSec > 0) q += "&duration=$durationSec"
-            val body = get("https://lrclib.net/api/get?$q")
-            if (body != null) {
-                val r = fromJson(JSONObject(body))
-                if (!r.isEmpty) return r
-            }
-        }
-        // Fallback: a looser search, picking the result closest in length to your file.
-        val body = get("https://lrclib.net/api/search?q=" + enc(if (hasArtist) "$title $artist" else title)) ?: return null
-        val arr = JSONArray(body)
+    // ---- cleaning and scoring, so messy file names still find their lyrics ----
+    private val bracketJunk = Regex(
+        "\\s*[(\\[][^)\\]]*(official|video|audio|lyrics?|lyric video|remaster(ed)?|hd|hq|4k|visuali[sz]er|explicit|mv|clip|version|mono|stereo|bonus)[^)\\]]*[)\\]]",
+        RegexOption.IGNORE_CASE
+    )
+    private val featPart = Regex("\\s*[(\\[]?\\s*(feat\\.?|ft\\.?|featuring|with)\\s+[^)\\]]*[)\\]]?", RegexOption.IGNORE_CASE)
+    private val trackNo = Regex("^\\s*\\d{1,3}\\s*[-_.)]\\s*")
+    private val tail = Regex("\\s*[-\u2013\u2014]\\s*(remaster(ed)?( \\d{4})?|\\d{4} remaster(ed)?|live|radio edit|single version|album version|official.*|topic)\\s*$", RegexOption.IGNORE_CASE)
+
+    fun cleanTitle(t: String): String {
+        var x = t.replace('_', ' ').replace(trackNo, "")
+        x = x.replace(bracketJunk, "").replace(tail, "")
+        return x.replace(Regex("\\s+"), " ").trim()
+    }
+
+    fun withoutFeat(t: String): String = t.replace(featPart, "").replace(Regex("\\s+"), " ").trim()
+
+    fun cleanArtist(a: String): String = a.replace('_', ' ').replace(Regex("(?i)\\s*-\\s*topic$"), "").replace(Regex("\\s+"), " ").trim()
+
+    /** First credited artist ("A, B", "A & B", "A feat. B" -> "A"). */
+    fun firstArtist(a: String): String = cleanArtist(a).split(Regex("(?i)\\s*(,|;|&|\\band\\b|\\bx\\b|feat\\.?|ft\\.?|featuring|/)\\s*")).firstOrNull()?.trim().orEmpty()
+
+    private fun norm(s: String): String = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** 0..1 word overlap, also true when one text contains the other. */
+    private fun sim(a: String, b: String): Float {
+        val x = norm(a); val y = norm(b)
+        if (x.isEmpty() || y.isEmpty()) return 0f
+        if (x == y) return 1f
+        if (x.contains(y) || y.contains(x)) return 0.85f
+        val sa = x.split(' ').toSet(); val sb = y.split(' ').toSet()
+        val inter = sa.intersect(sb).size.toFloat()
+        return inter / (sa.size + sb.size - inter)
+    }
+
+    private fun isUnknown(a: String) = a.isBlank() || a.startsWith("unknown", true) || a.equals("<unknown>", true)
+
+    /** How well a LRCLIB entry fits the song (higher = better); null when it is clearly another song. */
+    private fun score(o: JSONObject, title: String, artist: String, durationSec: Long): Float? {
+        val r = fromJson(o)
+        if (r.isEmpty) return null
+        val tSim = maxOf(sim(o.optString("trackName"), title), sim(o.optString("name"), title), sim(withoutFeat(o.optString("trackName")), withoutFeat(title)))
+        if (tSim < 0.5f) return null
+        val aSim = if (isUnknown(artist)) 0.5f else maxOf(sim(o.optString("artistName"), artist), sim(o.optString("artistName"), firstArtist(artist)))
+        if (!isUnknown(artist) && aSim < 0.3f) return null
+        val diff = if (durationSec > 0) abs(o.optDouble("duration", 0.0) - durationSec) else 0.0
+        if (durationSec > 0 && diff > 10.0) return null
+        var sc = 3f * tSim + 2f * aSim - (diff / 4.0).toFloat()
+        if (r.synced.isNotEmpty()) sc += 1f
+        if (r.lrc.contains("<")) sc += 0.5f // word-timed
+        if (r.instrumental && r.synced.isEmpty() && r.plain.isBlank()) sc -= 1f
+        return sc
+    }
+
+    private fun pickBest(arr: JSONArray, title: String, artist: String, durationSec: Long): Pair<JSONObject, Float>? {
         var best: JSONObject? = null
-        var bestDiff = Long.MAX_VALUE
+        var bestScore = -Float.MAX_VALUE
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val r = fromJson(o)
-            if (r.isEmpty) continue
-            val diff = if (durationSec > 0) abs(o.optDouble("duration", 0.0).toLong() - durationSec) else 0L
-            if (diff < bestDiff) { bestDiff = diff; best = o }
+            val o = arr.optJSONObject(i) ?: continue
+            val sc = score(o, title, artist, durationSec) ?: continue
+            if (sc > bestScore) { bestScore = sc; best = o }
         }
-        if (best == null || (durationSec > 0 && bestDiff > 10)) return null
-        return fromJson(best)
+        return best?.let { it to bestScore }
+    }
+
+    /**
+     * Looks for lyrics step by step, stopping at the first good answer: exact match, the same with a cleaned name,
+     * then scored searches (title + artist, title only, free text) that prefer timed lyrics and the closest length.
+     */
+    fun fetch(title: String, artist: String, album: String, durationSec: Long): LyricsResult? {
+        val hasArtist = !isUnknown(artist)
+        val cTitle = cleanTitle(title).ifEmpty { title }
+        val cArtist = firstArtist(artist).ifEmpty { cleanArtist(artist) }
+
+        fun exact(t: String, a: String, withAlbum: Boolean): LyricsResult? {
+            if (t.isBlank() || isUnknown(a)) return null
+            var q = "track_name=" + enc(t) + "&artist_name=" + enc(a)
+            if (withAlbum && album.isNotBlank()) q += "&album_name=" + enc(album)
+            if (durationSec > 0) q += "&duration=$durationSec"
+            val body = get("https://lrclib.net/api/get?$q") ?: return null
+            return fromJson(JSONObject(body)).takeIf { !it.isEmpty }
+        }
+        exact(title, artist, true)?.let { return it }
+        if (cTitle != title || cArtist != artist) exact(cTitle, cArtist, false)?.let { return it }
+        val noFeat = withoutFeat(cTitle)
+        if (noFeat.isNotBlank() && noFeat != cTitle) exact(noFeat, cArtist, false)?.let { return it }
+
+        val searches = ArrayList<String>()
+        if (hasArtist) searches.add("track_name=" + enc(cTitle) + "&artist_name=" + enc(cArtist))
+        searches.add("track_name=" + enc(noFeat.ifBlank { cTitle }))
+        searches.add("q=" + enc(if (hasArtist) "$cTitle $cArtist" else cTitle))
+        var best: Pair<JSONObject, Float>? = null
+        for (q in searches) {
+            val body = get("https://lrclib.net/api/search?$q") ?: continue
+            val cand = pickBest(JSONArray(body), cTitle, artist, durationSec) ?: continue
+            if (best == null || cand.second > best.second) best = cand
+            if (cand.second >= 6f) break // a strong match, no need to search more
+        }
+        return best?.let { fromJson(it.first) }
     }
 
     private val tag = Regex("\\[(\\d{1,3}):(\\d{1,2}(?:[.:]\\d{1,3})?)]")
@@ -255,10 +348,11 @@ object AutoLyrics {
         }
         if (todo.isEmpty()) { status = ""; return }
         var done = 0
+        var found = 0
         try {
             for (s in todo) {
                 if (!enabled(ctx)) return
-                status = "Downloading lyrics " + (done + 1) + " / " + todo.size
+                status = "Scanning lyrics " + (done + 1) + " / " + todo.size + " \u00B7 " + found + " found"
                 val r = try {
                     withContext(Dispatchers.IO) { LrcLib.fetch(s.title, s.artist, s.album, s.durationMs / 1000) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -268,7 +362,7 @@ object AutoLyrics {
                 }
                 if (r != null) {
                     withContext(Dispatchers.IO) { store.save(s.key, r) }
-                    if (r.synced.isNotEmpty() || r.plain.isNotBlank()) onFound(s.key)
+                    if (r.synced.isNotEmpty() || r.plain.isNotBlank()) { found++; onFound(s.key) }
                 }
                 tried.add(s.key)
                 done++
@@ -402,6 +496,68 @@ private fun rememberPosition(vm: PlayerVM): Long {
     return pos
 }
 
+/**
+ * Playback position that moves every frame. The player is asked for the real position about twice a second and the
+ * time in between is filled in from the frame clock, so word highlights and scrolling glide instead of stepping.
+ */
+@Composable
+private fun rememberSmoothPosition(vm: PlayerVM): LongState {
+    val pos = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        var base = vm.position()
+        var baseNs = 0L
+        var lastPoll = Long.MIN_VALUE
+        while (true) {
+            withFrameNanos { now ->
+                if (lastPoll == Long.MIN_VALUE || now - lastPoll > 500_000_000L) {
+                    base = vm.position(); baseNs = now; lastPoll = now
+                }
+                pos.longValue = if (vm.isPlaying) base + (now - baseNs) / 1_000_000L else base
+            }
+        }
+    }
+    return pos
+}
+
+private val LyricDim = Color.White.copy(alpha = 0.45f)
+
+/** One lyric line. Lines fade and shrink with distance from the line being sung, which fills in letter by letter. */
+@Composable
+private fun LyricLineItem(
+    line: LrcLine, index: Int, current: Int, offset: Long, nextStart: Long?,
+    pos: LongState, size: androidx.compose.ui.unit.TextUnit, onClick: () -> Unit
+) {
+    val dist = abs(index - current)
+    val isCur = index == current
+    val lineAlpha by animateFloatAsState(if (isCur) 1f else (0.62f - 0.1f * dist).coerceAtLeast(0.22f), tween(400), label = "lyricAlpha")
+    val lineScale by animateFloatAsState(if (isCur) 1f else 0.93f, tween(400), label = "lyricScale")
+    val mod = Modifier
+        .fillMaxWidth()
+        .graphicsLayer { alpha = lineAlpha; scaleX = lineScale; scaleY = lineScale; transformOrigin = TransformOrigin(0f, 0.5f) }
+        .clickable(onClick = onClick)
+        .padding(vertical = 10.dp)
+    val text = line.text.ifEmpty { "\u266A" }
+    if (!isCur || line.text.isBlank()) {
+        Text(text, mod, fontSize = size, lineHeight = size * 1.36f, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, color = Color.White)
+    } else {
+        val words = remember(line, offset, nextStart) { wordSpans(line, offset, nextStart) }
+        val p = pos.longValue
+        val annotated = buildAnnotatedString {
+            for ((w, s, e) in words) {
+                val span = (e - s).coerceAtLeast(1L).toFloat()
+                val wp = ((p - s).toFloat() / span).coerceIn(0f, 1f)
+                val n = w.length.coerceAtLeast(1)
+                for ((ci, ch) in w.withIndex()) {
+                    // each letter fills a little after the one before it, so the highlight sweeps through the word
+                    val cp = (wp * n - ci).coerceIn(0f, 1f)
+                    withStyle(SpanStyle(color = lerp(LyricDim, Color.White, cp))) { append(ch) }
+                }
+            }
+        }
+        Text(annotated, mod, fontSize = size, lineHeight = size * 1.36f, fontWeight = FontWeight.Bold)
+    }
+}
+
 /** The timed lyrics list (or plain text, or a message). Tap a line to jump there. */
 @Composable
 fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, bottomPad: androidx.compose.ui.unit.Dp = 240.dp, lead: Int = 2) {
@@ -418,22 +574,33 @@ fun LyricsBody(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier, fontSi
             r.instrumental && r.synced.isEmpty() && r.plain.isBlank() -> Message(stringResource(R.string.lyrics_instrumental), false) { }
             r.synced.isNotEmpty() -> {
                 val lines = r.synced
-                val pos = rememberPosition(vm)
+                val pos = rememberSmoothPosition(vm)
                 val off = ui.offsetMs
-                val current = remember(pos, lines, off) { lines.indexOfLast { it.timeMs + off <= pos + 150 } }
+                val current by remember(lines, off) { derivedStateOf { lines.indexOfLast { it.timeMs + off <= pos.longValue + 150 } } }
                 val fs = fontSize * ui.fontScale
                 val listState = rememberLazyListState()
-                LaunchedEffect(current) { if (current >= 0) listState.animateScrollToItem(maxOf(0, current - lead)) }
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = bottomPad)) {
+                // centre the line being sung (a little above the middle) with a long ease, not a jump
+                LaunchedEffect(current) {
+                    if (current < 0) return@LaunchedEffect
+                    val info = listState.layoutInfo
+                    val item = info.visibleItemsInfo.firstOrNull { it.index == current + 1 }
+                    if (item != null) {
+                        val target = info.viewportSize.height * 0.36f
+                        val delta = item.offset + item.size / 2f - target
+                        listState.animateScrollBy(delta, tween(650, easing = FastOutSlowInEasing))
+                    } else {
+                        listState.animateScrollToItem(maxOf(0, current + 1 - lead))
+                    }
+                }
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 24.dp)) {
+                    item { Spacer(Modifier.height(120.dp)) }
                     itemsIndexed(lines) { i, l ->
-                        Text(
-                            l.text.ifEmpty { "\u266A" },
-                            Modifier.fillMaxWidth().clickable { vm.seekTo((l.timeMs + off).coerceAtLeast(0L)) }.padding(vertical = 10.dp),
-                            fontSize = fs, lineHeight = fs * 1.36f,
-                            fontWeight = if (i == current) FontWeight.Bold else FontWeight.Medium,
-                            color = if (i == current) Color.White else Color.White.copy(alpha = 0.4f)
+                        LyricLineItem(
+                            l, i, current, off, lines.getOrNull(i + 1)?.let { it.timeMs + off }, pos, fs,
+                            onClick = { vm.seekTo((l.timeMs + off).coerceAtLeast(0L)) }
                         )
                     }
+                    item { Spacer(Modifier.height(bottomPad)) }
                 }
             }
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {

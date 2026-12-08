@@ -65,6 +65,43 @@ object ProEq {
     /** Upper edge of every band in Hz (a band reaches from the edge below it up to its own edge). */
     val EDGES = floatArrayOf(44f, 88f, 177f, 354f, 707f, 1414f, 2828f, 5657f, 11314f, 20000f)
 
+    /**
+     * Smoothness: the 10 bands you drag are expanded into 20 narrow sub-bands (log-spaced, 20 Hz to 20 kHz) that follow a
+     * monotone cubic curve through your points. The response is a smooth curve with no steps between bands and no overshoot.
+     */
+    const val SUB = 20
+    val SUB_EDGES = FloatArray(SUB) { k -> (20.0 * Math.pow(1000.0, (k + 1) / SUB.toDouble())).toFloat().coerceAtMost(20000f) }
+    private val SUB_T = FloatArray(SUB) { k ->
+        val lo = if (k == 0) 20.0 else SUB_EDGES[k - 1].toDouble()
+        val centre = Math.sqrt(lo * SUB_EDGES[k])
+        (Math.log(centre / FREQS[0]) / Math.log(2.0)).toFloat().coerceIn(0f, (BANDS - 1).toFloat())
+    }
+
+    private fun tangent(g: FloatArray, k: Int): Float {
+        val n = g.size
+        if (k == 0) return g[1] - g[0]
+        if (k == n - 1) return g[n - 1] - g[n - 2]
+        val d0 = g[k] - g[k - 1]
+        val d1 = g[k + 1] - g[k]
+        return if (d0 * d1 <= 0f) 0f else 2f * d0 * d1 / (d0 + d1)
+    }
+
+    /** Gain (dB) of the smooth curve at band position [t] (0 = first band, 9 = last, fractions in between). */
+    fun curveAt(g: FloatArray, t: Float): Float {
+        val n = g.size
+        if (n < 2) return g.firstOrNull() ?: 0f
+        val tt = t.coerceIn(0f, (n - 1).toFloat())
+        val i = tt.toInt().coerceAtMost(n - 2)
+        val s = tt - i
+        val s2 = s * s
+        val s3 = s2 * s
+        return (2 * s3 - 3 * s2 + 1) * g[i] + (s3 - 2 * s2 + s) * tangent(g, i) +
+            (-2 * s3 + 3 * s2) * g[i + 1] + (s3 - s2) * tangent(g, i + 1)
+    }
+
+    /** The 20 sub-band gains for the 10 band gains. */
+    fun expand(g: FloatArray): FloatArray = FloatArray(SUB) { k -> curveAt(g, SUB_T[k]).coerceIn(-MAX_DB, MAX_DB) }
+
     class Preset(val name: String, val gains: FloatArray)
 
     val presets = listOf(
@@ -104,7 +141,7 @@ fun ProEqTab(vm: PlayerVM) {
             Column(Modifier.weight(1f)) {
                 Text("Pro EQ", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    if (ok) "10 bands, preamp and a safety limiter for clean, undistorted sound." else "Needs Android 9 or newer.",
+                    if (ok) "10 bands on a smooth 20-point curve, preamp and a safety limiter. Changes glide with no clicks." else "Needs Android 9 or newer.",
                     color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp)
                 )
             }
@@ -161,13 +198,13 @@ fun ProEqTab(vm: PlayerVM) {
                 drawLine(Color.White.copy(alpha = 0.06f), Offset(xOf(i), padTop), Offset(xOf(i), size.height - padBot), strokeWidth = 1.dp.toPx())
             }
 
-            // smooth response curve through the ten points
+            // smooth response curve: the same monotone cubic the audio engine uses
+            val steps = 96
+            fun tAt(k: Int) = k.toFloat() / steps * (ProEq.BANDS - 1)
+            fun xAtT(t: Float) = padX + t / (ProEq.BANDS - 1) * (size.width - 2 * padX)
             val curve = Path()
-            curve.moveTo(xOf(0), yOf(shown[0]))
-            for (i in 1 until ProEq.BANDS) {
-                val mx = (xOf(i - 1) + xOf(i)) / 2f
-                curve.cubicTo(mx, yOf(shown[i - 1]), mx, yOf(shown[i]), xOf(i), yOf(shown[i]))
-            }
+            curve.moveTo(xAtT(0f), yOf(ProEq.curveAt(shown, 0f)))
+            for (k in 1..steps) curve.lineTo(xAtT(tAt(k)), yOf(ProEq.curveAt(shown, tAt(k)).coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB)))
             val fill = Path().apply {
                 addPath(curve)
                 lineTo(xOf(ProEq.BANDS - 1), yOf(0f))

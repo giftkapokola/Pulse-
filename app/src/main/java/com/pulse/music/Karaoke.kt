@@ -40,7 +40,7 @@ import kotlin.math.min
 private val DIM = Color.White.copy(alpha = 0.35f)
 
 /** Start/end (absolute ms) of every word of [line]. Uses real word tags when the file has them, otherwise spreads the words over the line. */
-private fun wordSpans(line: LrcLine, offset: Long, nextStart: Long?): List<Triple<String, Long, Long>> {
+internal fun wordSpans(line: LrcLine, offset: Long, nextStart: Long?): List<Triple<String, Long, Long>> {
     val start = line.timeMs + offset
     val lineEnd = run {
         val natural = max(1500L, line.text.length * 95L)

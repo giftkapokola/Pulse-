@@ -84,6 +84,11 @@ class PlaybackService : MediaLibraryService() {
     private var proPre = 0f
     private val proGains = FloatArray(ProEq.BANDS)
     private var dynHasEq = false
+    // gains currently sent to the effect, so changes can glide instead of jump (no clicks or zipper noise)
+    private var sentSub = FloatArray(ProEq.SUB)
+    private var sentInput = 0f
+    private val rampHandler = Handler(Looper.getMainLooper())
+    private var ramp: Runnable? = null
     private var fxSession = 0
     private lateinit var audioAttrs: AudioAttributes
     private fun fx(key: String, def: Int = 0) = prefs.getInt("fx_$key", def)
@@ -656,13 +661,17 @@ class PlaybackService : MediaLibraryService() {
             val withEq = proOn
             val cfg = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
-                withEq, if (withEq) ProEq.BANDS else 0, false, 0, false, 0, true
+                withEq, if (withEq) ProEq.SUB else 0, false, 0, false, 0, true
             ).build()
             val d = DynamicsProcessing(0, id, cfg)
-            if (withEq) for (i in 0 until ProEq.BANDS) {
-                d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, ProEq.EDGES[i], proGains[i]))
+            ramp?.let { rampHandler.removeCallbacks(it) }
+            val sub = ProEq.expand(proGains)
+            if (withEq) for (i in 0 until ProEq.SUB) {
+                d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, ProEq.SUB_EDGES[i], sub[i]))
             }
-            d.setInputGainAllChannelsTo(totalInputGainDb())
+            sentSub = sub
+            sentInput = totalInputGainDb()
+            d.setInputGainAllChannelsTo(sentInput)
             // a safety limiter just below full scale: it only acts on peaks, so clear music is left alone
             d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 120f, 20f, -1.5f, 0f))
             d.enabled = true
@@ -672,6 +681,36 @@ class PlaybackService : MediaLibraryService() {
             dyn = null
         }
         publish()
+    }
+
+    /** Glides the effect from what it plays now to the current settings in a few short steps (about 100 ms). */
+    private fun glide() {
+        val d = dyn ?: return
+        if (!proOn || !dynHasEq) return
+        ramp?.let { rampHandler.removeCallbacks(it) }
+        val fromSub = sentSub.copyOf()
+        val fromIn = sentInput
+        val toSub = ProEq.expand(proGains)
+        val toIn = totalInputGainDb()
+        val steps = 6
+        var n = 0
+        val r = object : Runnable {
+            override fun run() {
+                n++
+                val f = n / steps.toFloat()
+                val sub = FloatArray(ProEq.SUB) { fromSub[it] + (toSub[it] - fromSub[it]) * f }
+                val inp = fromIn + (toIn - fromIn) * f
+                try {
+                    for (i in 0 until ProEq.SUB) d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, ProEq.SUB_EDGES[i], sub[i]))
+                    d.setInputGainAllChannelsTo(inp)
+                    sentSub = sub
+                    sentInput = inp
+                } catch (t: Throwable) { applyNorm(); return }
+                if (n < steps) rampHandler.postDelayed(this, 16L)
+            }
+        }
+        ramp = r
+        r.run()
     }
 
     /** How far the overall level is pulled down so the biggest boost cannot clip (dB, 0 or negative). */
@@ -697,13 +736,7 @@ class PlaybackService : MediaLibraryService() {
                 if (b in 0 until ProEq.BANDS) {
                     proGains[b] = args.getFloat("gain", 0f).coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB)
                     saveProState()
-                    val d = dyn
-                    if (proOn && d != null && dynHasEq) {
-                        try {
-                            d.setPreEqBandAllChannelsTo(b, DynamicsProcessing.EqBand(true, ProEq.EDGES[b], proGains[b]))
-                            d.setInputGainAllChannelsTo(totalInputGainDb())
-                        } catch (t: Throwable) { applyNorm() }
-                    } else if (proOn) applyNorm()
+                    if (proOn && dyn != null && dynHasEq) glide() else if (proOn) applyNorm()
                     publish()
                 }
             }
@@ -713,19 +746,19 @@ class PlaybackService : MediaLibraryService() {
                     for (i in 0 until ProEq.BANDS) proGains[i] = g[i].coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB)
                     proPre = args.getFloat("pre", proPre).coerceIn(ProEq.MIN_PRE, ProEq.MAX_PRE)
                     saveProState()
-                    applyNorm()
+                    if (proOn && dyn != null && dynHasEq) { glide(); publish() } else applyNorm()
                 }
             }
             "pre" -> {
                 proPre = args.getFloat("pre", 0f).coerceIn(ProEq.MIN_PRE, ProEq.MAX_PRE)
                 saveProState()
-                try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
+                if (dyn != null && dynHasEq) glide() else try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
                 publish()
             }
             "auto" -> {
                 proAuto = args.getBoolean("on", true)
                 saveProState()
-                try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
+                if (dyn != null && dynHasEq) glide() else try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
                 publish()
             }
         }
