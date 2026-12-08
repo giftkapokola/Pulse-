@@ -70,6 +70,9 @@ class Prefs(ctx: Context) {
     var eqCustom: String
         get() = sp.getString("eq_custom", "[]") ?: "[]"
         set(v) { sp.edit().putString("eq_custom", v).apply() }
+    var proEqCustom: String
+        get() = sp.getString("pro_eq_custom", "[]") ?: "[]"
+        set(v) { sp.edit().putString("pro_eq_custom", v).apply() }
     var styleName: String
         get() = sp.getString("style_name", "") ?: ""
         set(v) { sp.edit().putString("style_name", v).apply() }

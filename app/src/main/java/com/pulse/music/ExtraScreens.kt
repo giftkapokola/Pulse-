@@ -105,7 +105,7 @@ private fun pinkSlider() = SliderDefaults.colors(
 )
 
 @Composable
-private fun pinkSwitch() = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+internal fun pinkSwitch() = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
 
 /** A slider that sends its value to the player while you drag, and follows the player's value otherwise. */
 @Composable
@@ -381,7 +381,10 @@ private val ReverbNames = listOf(R.string.off, R.string.rev_small, R.string.rev_
 @Composable
 private fun EqTabs(tab: Int, onTab: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 10.dp)) {
-        listOf(stringResource(R.string.equalizer), "Sound effects", stringResource(R.string.eq_effects), stringResource(R.string.eq_presets)).forEachIndexed { i, label ->
+        val labels = listOf(stringResource(R.string.equalizer), "Sound effects", stringResource(R.string.eq_effects), stringResource(R.string.eq_presets), "Pro EQ")
+        // Pro EQ (id 4) is shown first; the other tabs keep their ids
+        listOf(4, 0, 1, 2, 3).forEach { i ->
+            val label = labels[i]
             Column(Modifier.clickable { onTab(i) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, color = if (tab == i) PulsePink else Color.Gray, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
@@ -475,7 +478,7 @@ private fun FxSlider(title: String, body: String, value: Int, max: Int, ok: Bool
 }
 
 @Composable
-private fun Chip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Chip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         text,
         Modifier.clip(CircleShape)
@@ -487,7 +490,7 @@ private fun Chip(text: String, selected: Boolean, enabled: Boolean = true, onCli
 }
 
 @Composable
-private fun SavePresetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SavePresetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -500,7 +503,7 @@ private fun SavePresetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(if (android.os.Build.VERSION.SDK_INT >= 28) 4 else 0) }
     var saving by remember { mutableStateOf(false) }
     val ex = vm.extras
     val bands = ex.getInt("eq_bands", 0)
@@ -515,7 +518,9 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
     PageFrame(vm, stringResource(R.string.equalizer), onBack) {
         EqTabs(tab) { tab = it }
 
-        if (tab == 1) {
+        if (tab == 4) {
+            ProEqTab(vm)
+        } else if (tab == 1) {
             SoundEffectsList(vm, bands, minL, maxL)
         } else if (tab == 0) {
             if (!eqReady) {

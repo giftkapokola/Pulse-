@@ -215,6 +215,48 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     fun deleteCustomPreset(name: String) = storeCustomPresets(customPresets.filter { it.first != name })
 
+    // ---- Pro EQ (10-band, runs in the service) ----------------------------------------------------
+    val proOn: Boolean get() = extras.getBoolean("pro_on", false)
+    val proOk: Boolean get() = extras.getBoolean("pro_ok", false)
+    val proGains: FloatArray get() = extras.getFloatArray("pro_gains") ?: FloatArray(ProEq.BANDS)
+    val proPre: Float get() = extras.getFloat("pro_pre", 0f)
+    val proAuto: Boolean get() = extras.getBoolean("pro_auto", true)
+    val proHeadroom: Float get() = extras.getFloat("pro_headroom", 0f)
+    fun setProOn(on: Boolean) = command(PlaybackService.CMD_PRO, bundleOf("op" to "on", "on" to on))
+    fun setProBand(band: Int, db: Float) = command(PlaybackService.CMD_PRO, bundleOf("op" to "band", "band" to band, "gain" to db))
+    fun setProAll(gains: FloatArray, pre: Float? = null) =
+        command(PlaybackService.CMD_PRO, bundleOf("op" to "all", "gains" to gains, "pre" to (pre ?: proPre)))
+    fun setProPre(db: Float) = command(PlaybackService.CMD_PRO, bundleOf("op" to "pre", "pre" to db))
+    fun setProAuto(on: Boolean) = command(PlaybackService.CMD_PRO, bundleOf("op" to "auto", "on" to on))
+
+    var proPresets by mutableStateOf(loadProPresets()); private set
+
+    private fun loadProPresets(): List<Pair<String, List<Float>>> = try {
+        val arr = JSONArray(prefs.proEqCustom)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val l = o.getJSONArray("gains")
+            o.getString("name") to (0 until l.length()).map { l.getDouble(it).toFloat() }
+        }
+    } catch (t: Throwable) { emptyList() }
+
+    private fun storeProPresets(list: List<Pair<String, List<Float>>>) {
+        proPresets = list
+        val arr = JSONArray()
+        for ((n, g) in list) {
+            val o = JSONObject()
+            o.put("name", n)
+            o.put("gains", JSONArray(g.map { it.toDouble() }))
+            arr.put(o)
+        }
+        prefs.proEqCustom = arr.toString()
+    }
+
+    fun saveProPreset(name: String, gains: List<Float>) =
+        storeProPresets(proPresets.filter { !it.first.equals(name, ignoreCase = true) } + (name to gains))
+
+    fun deleteProPreset(name: String) = storeProPresets(proPresets.filter { it.first != name })
+
     init {
         // count the time music is actually playing (saved every 10 seconds)
         viewModelScope.launch {

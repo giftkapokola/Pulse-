@@ -54,6 +54,7 @@ class PlaybackService : MediaLibraryService() {
         const val CMD_EQ_BAND = "pulse.eq.band"
         const val CMD_EQ_PRESET = "pulse.eq.preset"
         const val CMD_FX = "pulse.fx"
+        const val CMD_PRO = "pulse.pro"
         const val CMD_SPEED = "pulse.speed"
         const val CMD_AB = "pulse.ab"
         const val CMD_FAV = "pulse.fav"
@@ -77,6 +78,12 @@ class PlaybackService : MediaLibraryService() {
     private var loud: LoudnessEnhancer? = null
     private var reverb: PresetReverb? = null
     private var dyn: DynamicsProcessing? = null
+    // Pro EQ: 10 bands (gain in dB), a preamp, and automatic headroom so boosts never clip
+    private var proOn = false
+    private var proAuto = true
+    private var proPre = 0f
+    private val proGains = FloatArray(ProEq.BANDS)
+    private var dynHasEq = false
     private var fxSession = 0
     private lateinit var audioAttrs: AudioAttributes
     private fun fx(key: String, def: Int = 0) = prefs.getInt("fx_$key", def)
@@ -232,6 +239,12 @@ class PlaybackService : MediaLibraryService() {
         favPrefs = getSharedPreferences("pulse_favs", MODE_PRIVATE)
         favPrefs.registerOnSharedPreferenceChangeListener(favListener)
         eqOn = prefs.getBoolean("eq_on", false)
+        proOn = prefs.getBoolean("pro_on", false)
+        proAuto = prefs.getBoolean("pro_auto", true)
+        proPre = prefs.getFloat("pro_pre", 0f)
+        prefs.getString("pro_gains", null)?.split(",")?.let { parts ->
+            if (parts.size == ProEq.BANDS) parts.forEachIndexed { i, v -> proGains[i] = v.toFloatOrNull() ?: 0f }
+        }
 
         audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         // Float output keeps every song in the same PCM format, so the audio track is not rebuilt between songs (no gap).
@@ -453,6 +466,7 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(CMD_EQ_BAND, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_PRESET, Bundle.EMPTY))
                 .add(SessionCommand(CMD_FX, Bundle.EMPTY))
+                .add(SessionCommand(CMD_PRO, Bundle.EMPTY))
                 .add(SessionCommand(CMD_SPEED, Bundle.EMPTY))
                 .add(SessionCommand(CMD_AB, Bundle.EMPTY))
                 .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
@@ -505,9 +519,12 @@ class PlaybackService : MediaLibraryService() {
                 CMD_EQ_ON -> {
                     eqOn = args.getBoolean("on", false)
                     prefs.edit().putBoolean("eq_on", eqOn).apply()
-                    try { eq?.enabled = eqOn } catch (t: Throwable) { /* ignore */ }
+                    // the two equalizers must not stack: switching the basic one on switches Pro off
+                    if (eqOn && proOn) { proOn = false; prefs.edit().putBoolean("pro_on", false).apply(); applyNorm() }
+                    try { eq?.enabled = eqOn && !proOn } catch (t: Throwable) { /* ignore */ }
                     publish()
                 }
+                CMD_PRO -> handlePro(args)
                 CMD_EQ_BAND -> {
                     val band = args.getInt("band", -1)
                     val level = args.getInt("level", 0)
@@ -576,7 +593,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
             }
-            e.enabled = eqOn
+            e.enabled = eqOn && !proOn
             eq = e
         } catch (t: Throwable) {
             eq = null // not supported on this device
@@ -614,25 +631,100 @@ class PlaybackService : MediaLibraryService() {
         applyNorm()
     }
 
-    /** Volume normalization: lifts quiet songs and limits loud ones so they sit at a similar level. */
+    /** Volume normalization and the Pro EQ share one DynamicsProcessing effect (a session can only run one cleanly). */
     private fun applyNorm() {
         try { dyn?.release() } catch (t: Throwable) { }
         dyn = null
-        if (fx("norm") == 0 || Build.VERSION.SDK_INT < 28) return
+        dynHasEq = false
+        val normOn = fx("norm") != 0
+        if ((!normOn && !proOn) || Build.VERSION.SDK_INT < 28) { publish(); return }
         val id = fxSession
         if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return
         try {
+            val withEq = proOn
             val cfg = DynamicsProcessing.Config.Builder(
-                DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2, false, 0, false, 0, false, 0, true
+                DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
+                withEq, if (withEq) ProEq.BANDS else 0, false, 0, false, 0, true
             ).build()
             val d = DynamicsProcessing(0, id, cfg)
-            d.setInputGainAllChannelsTo(4f)
-            d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 80f, 10f, -2f, 0f))
+            if (withEq) for (i in 0 until ProEq.BANDS) {
+                d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, ProEq.EDGES[i], proGains[i]))
+            }
+            d.setInputGainAllChannelsTo(totalInputGainDb())
+            // a safety limiter just below full scale: it only acts on peaks, so clear music is left alone
+            d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 120f, 20f, -1.5f, 0f))
             d.enabled = true
             dyn = d
+            dynHasEq = withEq
         } catch (t: Throwable) {
             dyn = null
         }
+        publish()
+    }
+
+    /** How far the overall level is pulled down so the biggest boost cannot clip (dB, 0 or negative). */
+    private fun headroomDb(): Float = if (proOn && proAuto) -(proGains.maxOrNull() ?: 0f).coerceAtLeast(0f) else 0f
+
+    private fun totalInputGainDb(): Float =
+        (if (fx("norm") != 0) 2f else 0f) + (if (proOn) proPre + headroomDb() else 0f)
+
+    private fun handlePro(args: Bundle) {
+        when (args.getString("op")) {
+            "on" -> {
+                proOn = args.getBoolean("on", false)
+                prefs.edit().putBoolean("pro_on", proOn).apply()
+                if (proOn) { // switch the basic equalizer off so the two do not stack
+                    eqOn = false
+                    prefs.edit().putBoolean("eq_on", false).apply()
+                    try { eq?.enabled = false } catch (t: Throwable) { }
+                }
+                applyNorm()
+            }
+            "band" -> {
+                val b = args.getInt("band", -1)
+                if (b in 0 until ProEq.BANDS) {
+                    proGains[b] = args.getFloat("gain", 0f).coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB)
+                    saveProState()
+                    val d = dyn
+                    if (proOn && d != null && dynHasEq) {
+                        try {
+                            d.setPreEqBandAllChannelsTo(b, DynamicsProcessing.EqBand(true, ProEq.EDGES[b], proGains[b]))
+                            d.setInputGainAllChannelsTo(totalInputGainDb())
+                        } catch (t: Throwable) { applyNorm() }
+                    } else if (proOn) applyNorm()
+                    publish()
+                }
+            }
+            "all" -> {
+                val g = args.getFloatArray("gains")
+                if (g != null && g.size == ProEq.BANDS) {
+                    for (i in 0 until ProEq.BANDS) proGains[i] = g[i].coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB)
+                    proPre = args.getFloat("pre", proPre).coerceIn(ProEq.MIN_PRE, ProEq.MAX_PRE)
+                    saveProState()
+                    applyNorm()
+                }
+            }
+            "pre" -> {
+                proPre = args.getFloat("pre", 0f).coerceIn(ProEq.MIN_PRE, ProEq.MAX_PRE)
+                saveProState()
+                try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
+                publish()
+            }
+            "auto" -> {
+                proAuto = args.getBoolean("on", true)
+                saveProState()
+                try { dyn?.setInputGainAllChannelsTo(totalInputGainDb()) } catch (t: Throwable) { }
+                publish()
+            }
+        }
+    }
+
+    private fun saveProState() {
+        prefs.edit()
+            .putString("pro_gains", proGains.joinToString(","))
+            .putFloat("pro_pre", proPre)
+            .putBoolean("pro_auto", proAuto)
+            .apply()
     }
 
     private fun setFx(key: String, value: Int) {
@@ -681,6 +773,12 @@ class PlaybackService : MediaLibraryService() {
         b.putBoolean("sleep_song", sleepAfterSong)
         b.putFloat("speed", player.playbackParameters.speed)
         b.putBoolean("eq_on", eqOn)
+        b.putBoolean("pro_on", proOn)
+        b.putBoolean("pro_ok", Build.VERSION.SDK_INT >= 28)
+        b.putBoolean("pro_auto", proAuto)
+        b.putFloat("pro_pre", proPre)
+        b.putFloat("pro_headroom", headroomDb())
+        b.putFloatArray("pro_gains", proGains.copyOf())
         for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip")) b.putInt("fx_$k", fx(k))
         b.putInt("fx_noisy", fx("noisy", 1))
         b.putInt("fx_gapless", fx("gapless", if (fx("xfade") > 0) 0 else 1))

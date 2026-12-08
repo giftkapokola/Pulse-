@@ -42,6 +42,9 @@ data class SoundEffect(
 )
 
 val SoundEffects = listOf(
+    // Clean and natural, no bass boost, surround or reverb (those colour the sound): a touch of low-end warmth,
+    // a small dip in the muddy low-mids, and gentle presence and air so vocals and detail come through.
+    SoundEffect("Clear", listOf(1f, -0.5f, 0f, 1f, 1.5f)),
     SoundEffect("Spatial Effect", listOf(1f, 0f, 0f, 1f, 2f), bass = 200, surround = 800),
     SoundEffect("HiFi", listOf(2f, 1f, 0f, 1f, 3f), bass = 150),
     SoundEffect("Recording Studio", listOf(0f, 0f, 1f, 2f, 1f), reverb = 1),
@@ -79,6 +82,8 @@ fun applySoundEffect(vm: PlayerVM, e: SoundEffect, bands: Int, minL: Int, maxL: 
     vm.setFx("bass", e.bass)
     vm.setFx("virt", e.surround)
     vm.setFx("reverb", e.reverb)
+    // the loudness boost adds distortion on top of the clean look, so the clear look turns it off
+    if (e.name == "Clear") vm.setFx("loud", 0)
 }
 
 /** The "Sound effects" tab of the equalizer page. */
