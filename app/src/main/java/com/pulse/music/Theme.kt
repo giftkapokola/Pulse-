@@ -1,6 +1,8 @@
 package com.pulse.music
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -66,9 +68,11 @@ fun PulseTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides density) {
         MaterialTheme(
             colorScheme = pulseScheme(ThemeMode.look),
-            typography = typography,
-            content = content
-        )
+            typography = typography
+        ) {
+            // Every Text that does not set its own font (Settings, About, dialogs...) uses the chosen font.
+            ProvideTextStyle(TextStyle(fontFamily = FontStore.family)) { content() }
+        }
     }
 }
 
@@ -88,7 +92,7 @@ private val BuiltInStyles = listOf(
 /** Built-in themes, then downloaded ones, then the person's own. */
 val HeaderStyles: List<HeaderStyle> get() = BuiltInStyles + ThemeStore.online + ThemeStore.diy
 
-/** Diagonal colour wash that fades to black at the bottom, like the Muso header. */
+/** Diagonal colour wash that fades to black at the bottom, as the header fade. */
 fun headerBrushes(style: Int): Pair<Brush, Brush> {
     val s = HeaderStyles[style.coerceIn(0, HeaderStyles.lastIndex)]
     return Brush.linearGradient(s.colors) to Brush.verticalGradient(

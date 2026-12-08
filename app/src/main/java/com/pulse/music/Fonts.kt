@@ -74,9 +74,10 @@ private val ComicFamily = FontFamily(
     Font(R.font.comicrelief_bold, FontWeight.Bold)
 )
 
-/** The first one is the default. The last four use the phone's own fonts, so they cost no space. */
+/** The first one is the default. "System" follows the phone's own font and design; the last four also use phone fonts, so they cost no space. */
 val FontChoices: List<AppFontChoice> = listOf(
     AppFontChoice("inter", "Inter (default)", InterFamily),
+    AppFontChoice("system", "System (follow my phone)", FontFamily.Default),
     AppFontChoice("poppins", "Poppins", PoppinsFamily),
     AppFontChoice("fira", "Fira Sans", FiraFamily),
     AppFontChoice("crimson", "Crimson Text (serif)", CrimsonFamily),
@@ -153,7 +154,7 @@ fun FontPage(vm: PlayerVM, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         PageCard {
             Text(
-                "Pick the font used across the whole app.",
+                "Pick the font used across the whole app. System follows the font and text design set on your phone.",
                 Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp
             )
