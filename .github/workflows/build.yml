@@ -93,6 +93,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
               <cache-path name="share" path="share/" />
+              <cache-path name="updates" path="updates/" />
           </paths>
           EOF
           cat > "$RES/xml/quote_widget_info.xml" <<'EOF'
