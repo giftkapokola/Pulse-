@@ -223,6 +223,7 @@ class PlaybackService : MediaLibraryService() {
         publish()
     }
     private val ioThread = Executors.newSingleThreadExecutor()
+    private val vocalReducer = VocalReducer()
     private var queueDirty = false
     private val queueRun = Runnable { saveQueueNow() }
     private val saveRun = object : Runnable {
@@ -248,9 +249,20 @@ class PlaybackService : MediaLibraryService() {
 
         audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         // Float output keeps every song in the same PCM format, so the audio track is not rebuilt between songs (no gap).
-        val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this)
+        // Same audio output as before, plus the karaoke vocal reducer in the processing chain.
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(vocalReducer))
+                    .build()
+        }
             .setEnableAudioFloatOutput(true)
             .setEnableAudioTrackPlaybackParams(false)
+        vocalReducer.strength = fx("vocal") / 100f
         // Google Drive songs are streamed over https; the sign-in token is added only for Google's API address.
         val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val baseFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
@@ -734,6 +746,7 @@ class PlaybackService : MediaLibraryService() {
             "focus" -> player.setAudioAttributes(audioAttrs, value == 0)
             "noisy" -> player.setHandleAudioBecomingNoisy(value == 1)
             "skip" -> player.setSkipSilenceEnabled(value == 1)
+            "vocal" -> vocalReducer.strength = value.coerceIn(0, 100) / 100f
             "xfade" -> {
                 // crossfade and gapless are opposites: a fade always dips the volume at the song change
                 prefs.edit().putInt("fx_gapless", if (value > 0) 0 else 1).apply()
@@ -779,7 +792,7 @@ class PlaybackService : MediaLibraryService() {
         b.putFloat("pro_pre", proPre)
         b.putFloat("pro_headroom", headroomDb())
         b.putFloatArray("pro_gains", proGains.copyOf())
-        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip")) b.putInt("fx_$k", fx(k))
+        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip", "vocal")) b.putInt("fx_$k", fx(k))
         b.putInt("fx_noisy", fx("noisy", 1))
         b.putInt("fx_gapless", fx("gapless", if (fx("xfade") > 0) 0 else 1))
         b.putInt("fx_lock_btn", fx("lock_btn", 1))

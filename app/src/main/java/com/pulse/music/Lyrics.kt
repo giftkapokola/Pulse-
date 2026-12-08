@@ -65,7 +65,10 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
-data class LrcLine(val timeMs: Long, val text: String)
+/** One word with its own start time (from enhanced .lrc files that carry <mm:ss.xx> tags). */
+data class LrcWord(val timeMs: Long, val text: String)
+
+data class LrcLine(val timeMs: Long, val text: String, val words: List<LrcWord> = emptyList())
 
 /** [lrc] is the raw timed lyrics text (may be empty), [plain] the untimed text. */
 data class LyricsResult(val lrc: String, val plain: String, val instrumental: Boolean) {
@@ -132,17 +135,36 @@ object LrcLib {
 
     private val tag = Regex("\\[(\\d{1,3}):(\\d{1,2}(?:[.:]\\d{1,3})?)]")
 
+    private val wordTag = Regex("<(\\d{1,3}):(\\d{1,2}(?:[.:]\\d{1,3})?)>")
+
+    /** Words of an enhanced .lrc line: "<00:12.00>Hello <00:12.50>world". Empty when the line has no word tags. */
+    private fun parseWords(body: String): List<LrcWord> {
+        val tags = wordTag.findAll(body).toList()
+        if (tags.isEmpty()) return emptyList()
+        val out = ArrayList<LrcWord>()
+        for ((i, m) in tags.withIndex()) {
+            val min = m.groupValues[1].toLongOrNull() ?: continue
+            val sec = m.groupValues[2].replace(':', '.').toDoubleOrNull() ?: continue
+            val end = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
+            val t = body.substring(m.range.last + 1, end)
+            if (t.isNotEmpty()) out.add(LrcWord(min * 60000L + (sec * 1000).toLong(), t))
+        }
+        return out
+    }
+
     fun parseLrc(text: String): List<LrcLine> {
         if (text.isBlank()) return emptyList()
         val out = ArrayList<LrcLine>()
         for (raw in text.lines()) {
             val stamps = tag.findAll(raw).toList()
             if (stamps.isEmpty()) continue
-            val line = raw.substring(stamps.last().range.last + 1).trim()
+            val body = raw.substring(stamps.last().range.last + 1)
+            val words = parseWords(body)
+            val line = if (words.isEmpty()) body.trim() else words.joinToString("") { it.text }.trim()
             for (m in stamps) {
                 val min = m.groupValues[1].toLongOrNull() ?: continue
                 val sec = m.groupValues[2].replace(':', '.').toDoubleOrNull() ?: continue
-                out.add(LrcLine(min * 60000L + (sec * 1000).toLong(), line))
+                out.add(LrcLine(min * 60000L + (sec * 1000).toLong(), line, words))
             }
         }
         return out.sortedBy { it.timeMs }
@@ -441,7 +463,8 @@ fun LyricsPreview(vm: PlayerVM, ui: LyricsUi, modifier: Modifier = Modifier) {
 
 @Composable
 fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
-    BackHandler { onClose() }
+    var karaoke by remember { mutableStateOf(false) }
+    BackHandler { if (karaoke) karaoke = false else onClose() }
     val item = vm.current
     val title = item?.mediaMetadata?.title?.toString().orEmpty()
     val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
@@ -469,7 +492,12 @@ fun LyricsPage(vm: PlayerVM, onClose: () -> Unit) {
         val pos = rememberPosition(vm)
         val lines = ui.result?.synced ?: emptyList()
         val curLine = lines.indexOfLast { it.timeMs + ui.offsetMs <= pos + 150 }
+        if (karaoke) {
+            KaraokeView(vm, ui, Modifier.weight(1f).fillMaxWidth())
+            return@Column
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { karaoke = true }) { Text("Karaoke", color = PulsePink, fontWeight = FontWeight.Bold) }
             TextButton(onClick = { ui.setOffset(ui.offsetMs - 500) }) { Text("\u22120.5 s", color = Color.White) }
             Text(
                 if (ui.offsetMs == 0L) "timing" else String.format(java.util.Locale.US, "%+.1f s", ui.offsetMs / 1000f),
