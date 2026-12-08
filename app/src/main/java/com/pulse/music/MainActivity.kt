@@ -1,5 +1,6 @@
 package com.pulse.music
 
+import kotlinx.coroutines.flow.collectLatest
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -45,6 +46,15 @@ class MainActivity : ComponentActivity() {
         }
         handleOpenIntent(intent)
         NewSongNotifier.schedule(this)
+        // Cloud sync: shortly after opening, and 20 seconds after the last library change
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow {
+                listOf(vm.loaded, vm.playlists, vm.favorites, vm.playCounts, vm.history, vm.ruleLists)
+            }.collectLatest {
+                delay(20_000)
+                CloudSync.sync(applicationContext, vm)
+            }
+        }
         // Auto backup (Account page): when a backup is due, save it a little after the app has opened
         lifecycleScope.launch(Dispatchers.IO) {
             delay(15_000)

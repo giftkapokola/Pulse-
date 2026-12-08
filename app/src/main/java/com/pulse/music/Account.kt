@@ -397,6 +397,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, o
             OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
             }
+            CloudSyncCard(vm)
             SettingsTransferCard(vm)
             AutoBackupCard(vm)
             AccountSection("Storage")
