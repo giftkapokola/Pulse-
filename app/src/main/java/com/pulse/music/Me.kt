@@ -56,6 +56,39 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,7 +166,7 @@ fun openUrl(ctx: android.content.Context, url: String) {
     }
 }
 
-private fun shareApp(ctx: android.content.Context) {
+internal fun shareApp(ctx: android.content.Context) {
     val text = "Pulse Music, an offline music player for Android." + if (APP_SHARE_URL.isBlank()) "" else "\n" + APP_SHARE_URL
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     try {
@@ -142,12 +175,12 @@ private fun shareApp(ctx: android.content.Context) {
     }
 }
 
-fun sendFeedback(ctx: android.content.Context) {
+fun sendFeedback(ctx: android.content.Context, subject: String = "Pulse Music feedback") {
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     val body = "\n\n\n---\nPulse Music " + version + "\nAndroid " + android.os.Build.VERSION.RELEASE + ", " + android.os.Build.MODEL
     val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
         .putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
-        .putExtra(Intent.EXTRA_SUBJECT, "Pulse Music feedback")
+        .putExtra(Intent.EXTRA_SUBJECT, subject)
         .putExtra(Intent.EXTRA_TEXT, body)
     try {
         ctx.startActivity(mail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -187,42 +220,60 @@ private fun playingTime(ms: Long): String {
     return if (h > 0) "${h}h ${m}min" else "${m}min"
 }
 
-/** Pages opened from Settings go back to Settings, everything else goes back to Me. */
-private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20)
-private fun backTarget(page: Int, from: Int = 0) = if (page in SETTINGS_SUBPAGES || (page == 9 && from == 19)) 19 else 0
+/** Pages opened from Settings go back to Settings, pages opened from About go back to About, everything else goes back to Me. */
+private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20, 23, 24, 25, 26, 27, 28, 29)
+private val ABOUT_SUBPAGES = setOf(PAGE_ABOUT_INFO, PAGE_WHATS_NEW, PAGE_FEATURES, PAGE_OSS, PAGE_COPYRIGHT, PAGE_LEGAL)
+private fun backTarget(page: Int, from: Int = 0) = when {
+    page in ABOUT_SUBPAGES -> 3
+    page in SETTINGS_SUBPAGES -> 19
+    (page == 3 || page == 9 || page == 21) && from == 19 -> 19
+    else -> 0
+}
 
 @Composable
 fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 0 = Me, 1 = playback, 2 = equalizer, 3 = about, 4 = language, 5 = sleep timer, 6 = style, 7 = scan, 8 = hide short songs,
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
-    // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback, 22 = audio converter
+    // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback, 22 = audio converter,
+    // 23..29 = parts of the playback options (audio quality, audio output, behaviour, crossfade and gapless, notifications,
+    // lock screen, Bluetooth), 30..35 = About sub pages (see SettingsUi.kt)
     var page by rememberSaveable { mutableIntStateOf(0) }
     var from by rememberSaveable { mutableIntStateOf(0) }
-    fun go(p: Int) { from = page; page = p }
-    BackHandler(enabled = page != 0) { page = backTarget(page, from) }
+    var helpTab by rememberSaveable { mutableIntStateOf(0) }
+    var helpFromAbout by rememberSaveable { mutableStateOf(false) }
+    fun go(p: Int) { from = page; page = p; if (p == 21) { helpTab = 0; helpFromAbout = false } }
+    fun back(p: Int): Int = if (p == 21 && helpFromAbout) { helpFromAbout = false; 3 } else backTarget(p, from)
+    BackHandler(enabled = page != 0) { page = back(page) }
     when (page) {
-        1 -> PlaybackSettingsPage(vm) { page = backTarget(1) }
-        2 -> EqualizerPage(vm) { page = backTarget(2) }
-        3 -> AboutPage(vm) { page = 0 }
-        4 -> LanguagePage(vm) { page = backTarget(4) }
-        5 -> SleepTimerPage(vm, vm.sleepActive()) { page = backTarget(5) }
+        1 -> PlaybackSettingsPage(vm, { page = back(1) })
+        2 -> EqualizerPage(vm) { page = back(2) }
+        3 -> AboutPage(vm, onOpen = { page = it }, onHelp = { t -> helpTab = t; helpFromAbout = true; page = 21 }) { page = back(3) }
+        4 -> LanguagePage(vm) { page = back(4) }
+        5 -> SleepTimerPage(vm, vm.sleepActive()) { page = back(5) }
         6 -> StylePage(vm) { page = 0 }
         7 -> ScanPage(vm) { page = 0 }
-        8 -> MinDurationPage(vm) { page = backTarget(8) }
-        9 -> BackupPage(vm) { page = backTarget(9, from) }
-        10 -> StatsPage(vm) { page = backTarget(10) }
-        11 -> QuotesPage { page = backTarget(11) }
-        12 -> QuotesNovaSitePage { page = backTarget(12) }
-        13 -> FollowPage { page = backTarget(13) }
-        14 -> ReplayPage(vm) { page = backTarget(14) }
-        15 -> FontPage(vm) { page = backTarget(15) }
-        16 -> AppearancePage(vm) { page = backTarget(16) }
-        17 -> DrivePage(vm) { page = backTarget(17) }
+        8 -> MinDurationPage(vm) { page = back(8) }
+        9 -> BackupPage(vm) { page = back(9) }
+        10 -> StatsPage(vm) { page = back(10) }
+        11 -> QuotesPage { page = back(11) }
+        12 -> QuotesNovaSitePage { page = back(12) }
+        13 -> FollowPage { page = back(13) }
+        14 -> ReplayPage(vm) { page = back(14) }
+        15 -> FontPage(vm) { page = back(15) }
+        16 -> AppearancePage(vm) { page = back(16) }
+        17 -> DrivePage(vm) { page = back(17) }
         18 -> AccountPage(vm, onBackup = { go(9) }) { page = 0 }
         19 -> SettingsHubPage(vm, onOpen = { go(it) }) { page = 0 }
-        20 -> PersonalizationPage(vm) { page = backTarget(20) }
-        21 -> HelpFeedbackPage { page = 0 }
+        20 -> PersonalizationPage(vm) { page = back(20) }
+        21 -> HelpFeedbackPage(startTab = helpTab) { page = back(21) }
         22 -> ConverterPage(vm) { page = 0 }
+        in 23..29 -> PlaybackSettingsPage(vm, { page = back(page) }, section = page - 22)
+        PAGE_ABOUT_INFO -> AboutInfoPage { page = 3 }
+        PAGE_WHATS_NEW -> WhatsNewPage { page = 3 }
+        PAGE_FEATURES -> FeaturesPage { page = 3 }
+        PAGE_OSS -> OpenSourcePage { page = 3 }
+        PAGE_COPYRIGHT -> CopyrightPage { page = 3 }
+        PAGE_LEGAL -> LegalInfoPage { page = 3 }
         else -> MeMain(vm, onBack) { go(it) }
     }
 }
@@ -302,60 +353,96 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
     }
 }
 
-/** All the less-used options, grouped, so the Me screen can stay short. */
+/** Settings: one list in clear groups, same look as the About page. Everything the app can do is reachable from here. */
 @Composable
 private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
+    val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+    AccountState.ensureLoaded(ctx.applicationContext)
+    val acct = AccountState.profile
 
-    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(stringResource(R.string.t_settings), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    fun checkUpdates() {
+        upd = 1
+        scope.launch {
+            val latest = latestBuild()
+            upd = when {
+                latest == null -> 4
+                latest > currentBuild(ctx) -> 3
+                else -> 2
+            }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 12.dp)) {
-            SettingsGroup("Playback") {
-                MenuRow(stringResource(R.string.equalizer), Icons.Filled.Equalizer) { onOpen(2) }
-                MenuRow(stringResource(R.string.playback_settings), Icons.Filled.PlayCircle) { onOpen(1) }
-                MenuRow(stringResource(R.string.sleep_timer), Icons.Filled.Bedtime) { onOpen(5) }
-            }
-            SettingsGroup("Library") {
-                MenuRow("Hide short songs", Icons.Filled.VisibilityOff) { onOpen(8) }
-                LyricsDownloadRow(vm)
-                MenuRow("Backup and restore", Icons.Filled.Backup) { onOpen(9) }
-                MenuRow("Google Drive (optional)", Icons.Filled.Cloud) { onOpen(17) }
-            }
-            SettingsGroup("Insights") {
-                MenuRow("Pulse Replay", Icons.Filled.Replay) { onOpen(14) }
-                MenuRow("Listening stats", Icons.Filled.BarChart) { onOpen(10) }
-            }
-            SettingsGroup("Look and language") {
-                MenuRow("Personalization", Icons.Filled.Palette) { onOpen(20) }
-                MenuRow("Dark theme", Icons.Filled.DarkMode) { onOpen(16) }
-                MenuRow("Font", Icons.Filled.TextFields) { onOpen(15) }
-                MenuRow(stringResource(R.string.language), Icons.Filled.Language) { onOpen(4) }
-            }
-            SettingsGroup("More") {
-                MenuRow("Daily quote and widget", Icons.Filled.FormatQuote) { onOpen(11) }
-                MenuRow("QuotesNova website", Icons.Filled.Public) { onOpen(12) }
-                MenuRow(stringResource(R.string.app_settings), Icons.Filled.Settings) {
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-                }
-                MenuRow("Check for updates", Icons.Filled.SystemUpdate) {
-                    upd = 1
-                    scope.launch {
-                        val latest = latestBuild()
-                        upd = when {
-                            latest == null -> 4
-                            latest > currentBuild(ctx) -> 3
-                            else -> 2
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(96.dp))
-            Spacer(Modifier.navigationBarsPadding())
+    }
+
+    SetScaffold(
+        stringResource(R.string.t_settings), onBack,
+        menu = listOf("Check for updates" to { checkUpdates() }, "Share Pulse" to { shareApp(ctx) })
+    ) {
+        SetHeader("Playback")
+        SetRow("Audio Quality", "Volume levelling and silence skipping.", Icons.Outlined.GraphicEq) { onOpen(23) }
+        SetRow(stringResource(R.string.equalizer), "Customize your sound experience.", Icons.Outlined.Tune) { onOpen(2) }
+        SetRow("Audio Output", "Headphones and Bluetooth behaviour.", Icons.Outlined.Headphones) { onOpen(24) }
+        SetRow("Playback Behaviour", "Control how songs are played.", Icons.Filled.PlayCircle) { onOpen(25) }
+        SetRow("Crossfade & Gapless", "Configure transitions between songs.", Icons.Outlined.QueueMusic) { onOpen(26) }
+        SetRow(stringResource(R.string.sleep_timer), "Stop the music after a set time.", Icons.Outlined.Bedtime) { onOpen(5) }
+        SetDivider()
+
+        SetHeader("Music Library")
+        SetRow(stringResource(R.string.scan_songs), "Find newly added songs.", Icons.Outlined.Sync) { onOpen(7) }
+        SetRow("Hide Short Songs", "Skip very short audio files.", Icons.Outlined.VisibilityOff) { onOpen(8) }
+        SetRow(stringResource(R.string.fix_songs), "Correct titles, artists and covers.", Icons.Outlined.Build) { FixSongsHost.open = true }
+        SetRow("Audio Converter", "Save the sound of a video as audio.", Icons.Outlined.SwapHoriz) { onOpen(22) }
+        LyricsDownloadRow(vm)
+        SetDivider()
+
+        SetHeader("Appearance")
+        SetRow("Theme", "Choose your preferred appearance.", Icons.Outlined.Palette, value = ThemeMode.look.label) { onOpen(16) }
+        SetRow("Personalization", "Player style, widget and app icon.", Icons.Outlined.Dashboard) { onOpen(20) }
+        SetRow(stringResource(R.string.style_center), "Choose your header colours.", Icons.Outlined.Checkroom) { onOpen(6) }
+        SetRow("Font", "Choose the app font and text size.", Icons.Outlined.TextFields) { onOpen(15) }
+        SetRow(stringResource(R.string.language), "Choose the app language.", Icons.Outlined.Language) { onOpen(4) }
+        SetDivider()
+
+        SetHeader("Notifications & Controls")
+        SetRow("Notifications", "Manage music notifications.", Icons.Outlined.Notifications) { onOpen(27) }
+        SetRow("Lock Screen Controls", "Control music from your lock screen.", Icons.Outlined.Lock) { onOpen(28) }
+        SetRow("Bluetooth Controls", "Manage supported Bluetooth controls.", Icons.Outlined.Bluetooth) { onOpen(29) }
+        SetDivider()
+
+        SetHeader("Storage & Data")
+        SetRow("Backup and Restore", "Save and bring back your playlists and settings.", Icons.Outlined.Backup) { onOpen(9) }
+        SetRow("Google Drive (optional)", "Back up to your own Google Drive.", Icons.Outlined.Cloud) { onOpen(17) }
+        SetRow(stringResource(R.string.app_settings), "Permissions, storage and battery in Android.", Icons.Outlined.Storage) {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+        }
+        SetDivider()
+
+        SetHeader("Insights")
+        SetRow("Pulse Replay", "Replay your listening highlights.", Icons.Outlined.Replay) { onOpen(14) }
+        SetRow("Listening Stats", "See how much you listen.", Icons.Outlined.BarChart) { onOpen(10) }
+        SetDivider()
+
+        SetHeader("Account & More")
+        SetRow("Account", if (acct.signedIn) acct.name else "Add your name and photo.", Icons.Outlined.AccountCircle) { onOpen(18) }
+        SetRow("Daily Quote and Widget", "Quotes on your home screen.", Icons.Outlined.FormatQuote) { onOpen(11) }
+        SetRow("QuotesNova Website", "Explore quotes, books and community.", Icons.Outlined.Public) { onOpen(12) }
+        SetRow("Follow Us", "Our music and social pages.", Icons.Outlined.FavoriteBorder) { onOpen(13) }
+        SetRow("Share Pulse", "Tell a friend about Pulse Music.", Icons.Outlined.Share) { shareApp(ctx) }
+        SetRow("Check for Updates", "See if a newer version is available.", Icons.Outlined.SystemUpdate) { checkUpdates() }
+        SetDivider()
+
+        SetHeader("About & Support")
+        SetRow("About Pulse", "Application information and social links.", Icons.Outlined.Info) { onOpen(3) }
+        SetRow("Privacy Policy", "How we handle your information.", Icons.Outlined.VerifiedUser) { openUrl(ctx, PULSE_PRIVACY_URL) }
+        SetRow("Terms & Conditions", "Terms governing application usage.", Icons.Outlined.Description) { openUrl(ctx, PULSE_TERMS_URL) }
+        SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.Outlined.ChatBubbleOutline) { onOpen(21) }
+        SetDivider()
+
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Pulse Music \u00B7 Version $version", fontSize = 15.sp, color = Color.White.copy(alpha = 0.5f))
+            Spacer(Modifier.height(4.dp))
+            Text("Your Music. Your Experience.", fontSize = 15.sp, color = Color.White.copy(alpha = 0.5f))
         }
     }
     if (upd != 0) {
@@ -423,25 +510,14 @@ private fun PlainRow(label: String, onClick: () -> Unit) {
 private fun LyricsDownloadRow(vm: PlayerVM) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(AutoLyrics.enabled(ctx)) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Subtitles, null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(stringResource(R.string.t_download_all_lyrics), fontSize = 16.sp, fontWeight = FontWeight.Normal, color = Color.White)
-            Text(
-                if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
-                fontSize = 12.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = 0.5f)
-            )
-        }
-        Switch(
-            checked = on,
-            onCheckedChange = { v ->
-                on = v
-                AutoLyrics.setEnabled(ctx, v)
-                if (v) vm.startLyricsDownload()
-            },
-            colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
-        )
+    SetSwitchRow(
+        stringResource(R.string.t_download_all_lyrics),
+        if (AutoLyrics.status.isNotEmpty()) AutoLyrics.status else "Saved on the phone before you play a song. Uses internet.",
+        Icons.Outlined.Subtitles, on
+    ) { v ->
+        on = v
+        AutoLyrics.setEnabled(ctx, v)
+        if (v) vm.startLyricsDownload()
     }
 }
 

@@ -1,0 +1,415 @@
+package com.pulse.music
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Copyright
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// =====================================================================================================
+// Shared pieces for the Settings and About pages: a dark page, big title, small CAPS section names,
+// outline icons, a title with a grey line under it, and a thin arrow on the right.
+// The font is not set here, so the font picked in Settings > Font applies to all of it.
+// =====================================================================================================
+
+internal const val PULSE_SITE = "https://www.quotesnova.com/page/pulse"
+internal const val PULSE_PRIVACY_URL = "https://privacy.pulsemusic.quotesnova.com"
+internal const val PULSE_TERMS_URL = "https://terms.pulsemusic.quotesnova.com"
+
+private val SetGrey = Color.White.copy(alpha = 0.6f)
+private val SetLine = Color.White.copy(alpha = 0.12f)
+
+/** Page with a back arrow, a big title, an optional 3-dot menu, a grey line, then the content. */
+@Composable
+internal fun SetScaffold(
+    title: String,
+    onBack: () -> Unit,
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text(title, Modifier.weight(1f).padding(start = 8.dp), fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            if (menu.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White) }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        menu.forEach { (label, action) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = SetLine)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            content()
+            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+internal fun SetHeader(text: String) {
+    Text(
+        text.uppercase(), Modifier.padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 6.dp),
+        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.55f)
+    )
+}
+
+@Composable
+internal fun SetDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 10.dp), color = SetLine)
+}
+
+@Composable
+private fun SetIcon(icon: ImageVector?, iconRes: Int?) {
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        if (iconRes != null) Icon(painterResource(iconRes), null, tint = Color.White, modifier = Modifier.size(22.dp))
+        else if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * One settings row: outline icon, title, grey line of help text, and on the right an optional value
+ * (like "Dark") plus an arrow, or an "open in browser" icon when [external] is true.
+ */
+@Composable
+internal fun SetRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    iconRes: Int? = null,
+    value: String? = null,
+    external: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 28.dp, end = 24.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SetIcon(icon, iconRes)
+        Spacer(Modifier.width(2.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+        }
+        if (!value.isNullOrEmpty()) {
+            Text(value, fontSize = 15.sp, color = SetGrey)
+            Spacer(Modifier.width(4.dp))
+        }
+        if (external) Icon(Icons.Outlined.OpenInNew, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+        else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(26.dp))
+    }
+}
+
+/** Same look as [SetRow] but with an on/off switch on the right. */
+@Composable
+internal fun SetSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(start = 28.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SetIcon(icon, null)
+        Spacer(Modifier.width(2.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+        }
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+        )
+    }
+}
+
+// ---- About -------------------------------------------------------------------------------------------
+
+// Pages that About opens (numbers are the page numbers used by MeScreen in Me.kt).
+internal const val PAGE_ABOUT_INFO = 30
+internal const val PAGE_WHATS_NEW = 31
+internal const val PAGE_FEATURES = 32
+internal const val PAGE_OSS = 33
+internal const val PAGE_COPYRIGHT = 34
+internal const val PAGE_LEGAL = 35
+
+private fun versionName(ctx: android.content.Context): String =
+    try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (t: Throwable) { "" }
+
+/** The About page. [onOpen] opens an info page, [onHelp] opens Help and feedback on tab 0 (FAQ) or 1 (Feedback). */
+@Composable
+fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val version = versionName(ctx)
+    var buildInfo by remember { mutableStateOf(false) }
+    val glow = Color(0xFF9B5CFF)
+
+    SetScaffold(
+        "About Pulse", onBack,
+        menu = listOf("Share Pulse" to { shareApp(ctx) }, "Send feedback" to { sendFeedback(ctx) })
+    ) {
+        // header: icon, name, tagline, version pill, short description
+        Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(68.dp).clip(RoundedCornerShape(18.dp))
+                    .background(Brush.radialGradient(listOf(glow.copy(alpha = 0.30f), Color(0xFF1B1B1B)))),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Pulse Music", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.height(8.dp))
+            Text("YOUR MUSIC. YOUR EXPERIENCE.", fontSize = 14.sp, color = SetGrey)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Version $version", Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF262626)).padding(horizontal = 16.dp, vertical = 6.dp),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "A modern music player built to bring your music experience together in one place.",
+                Modifier.padding(horizontal = 40.dp), fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center,
+                color = Color.White.copy(alpha = 0.8f)
+            )
+        }
+        SetDivider()
+
+        SetHeader("Application")
+        SetRow("About Pulse", "Learn more about our application.", Icons.Outlined.Info) { onOpen(PAGE_ABOUT_INFO) }
+        SetRow("What's New", "Explore the latest updates and improvements.", Icons.Outlined.AutoAwesome) { onOpen(PAGE_WHATS_NEW) }
+        SetRow("App Features", "Discover what Pulse Music offers.", Icons.Outlined.Layers) { onOpen(PAGE_FEATURES) }
+        SetRow("Open Source Licenses", "Third-party libraries and acknowledgements.", Icons.Outlined.Code) { onOpen(PAGE_OSS) }
+        SetDivider()
+
+        SetHeader("Connect with us")
+        SetRow("Official Website", "Visit the Pulse Music website.", Icons.Outlined.Public, external = true) { openUrl(ctx, PULSE_SITE) }
+        // Every social link that has an address in SocialLinks (Me.kt). A link left empty there is not shown.
+        SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
+            val l = label.lowercase()
+            when {
+                "instagram" in l -> SetRow("Instagram", "Follow us on Instagram.", iconRes = R.drawable.ic_instagram, external = true) { openUrl(ctx, url) }
+                "facebook" in l -> SetRow("Facebook", "Connect with our community.", iconRes = R.drawable.ic_facebook, external = true) { openUrl(ctx, url) }
+                "youtube" in l -> SetRow("YouTube", "Watch our videos and updates.", iconRes = R.drawable.ic_youtube, external = true) { openUrl(ctx, url) }
+                "tiktok" in l -> SetRow("TikTok", "Watch short clips from Pulse.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
+                "boomplay" in l -> SetRow("Boomplay", "Listen on our Boomplay profile.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
+                "audiomack" in l -> SetRow("Audiomack", "Listen on our Audiomack profile.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
+                else -> SetRow(label, null, Icons.Outlined.Public, external = true) { openUrl(ctx, url) }
+            }
+        }
+        SetRow("Email Us", "Get in touch with our team.", Icons.Outlined.Email, external = true) { sendFeedback(ctx) }
+        SetDivider()
+
+        SetHeader("Legal")
+        SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser) { openUrl(ctx, PULSE_PRIVACY_URL) }
+        SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description) { openUrl(ctx, PULSE_TERMS_URL) }
+        SetRow("Copyright Notice", "Intellectual property and content rights.", Icons.Outlined.Copyright) { onOpen(PAGE_COPYRIGHT) }
+        SetRow("Licenses & Legal Information", "Legal notices and third-party licenses.", Icons.Outlined.Gavel) { onOpen(PAGE_LEGAL) }
+        SetDivider()
+
+        SetHeader("Support")
+        SetRow("Help & Support", "Get assistance with Pulse Music.", Icons.Outlined.HelpOutline) { onHelp(0) }
+        SetRow("Send Feedback", "Share suggestions and report problems.", Icons.Outlined.ChatBubbleOutline) { onHelp(1) }
+        SetRow("Report a Problem", "Tell us about an issue.", Icons.Outlined.BugReport) { sendFeedback(ctx, "Pulse Music problem report") }
+        SetDivider()
+
+        // footer
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Made with care for music lovers.", fontSize = 16.sp, color = SetGrey)
+            Spacer(Modifier.height(6.dp))
+            Text("\u00A9 2026 Pulse Music. All rights reserved.", fontSize = 14.sp, color = Color.White.copy(alpha = 0.45f))
+            Spacer(Modifier.height(4.dp))
+            Row {
+                Text("Version $version \u00B7 ", fontSize = 14.sp, color = Color.White.copy(alpha = 0.45f))
+                Text(
+                    "Build information", Modifier.clickable { buildInfo = true },
+                    fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f)
+                )
+            }
+        }
+    }
+
+    if (buildInfo) {
+        AlertDialog(
+            onDismissRequest = { buildInfo = false },
+            title = { Text("Build information") },
+            text = {
+                Text(
+                    "Pulse Music $version\nPackage: ${ctx.packageName}\nAndroid ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\nDevice: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+                )
+            },
+            confirmButton = { TextButton(onClick = { buildInfo = false }) { Text("OK") } }
+        )
+    }
+}
+
+// ---- Info pages (plain text) -------------------------------------------------------------------------
+
+/** A page of headings with paragraphs under them. Used for the About sub pages. */
+@Composable
+private fun InfoPage(title: String, onBack: () -> Unit, parts: List<Pair<String, String>>) {
+    SetScaffold(title, onBack) {
+        Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
+            parts.forEach { (head, body) ->
+                if (head.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(head, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(body, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.75f))
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutInfoPage(onBack: () -> Unit) = InfoPage(
+    "About Pulse", onBack, listOf(
+        "" to "Pulse Music is an offline music player for Android. It plays the songs that are already on your phone, with no account needed.",
+        "Your music, in one place" to "Browse songs, albums, artists, genres and playlists, search your library, and keep playing with the screen off from the notification, the lock screen, Bluetooth and headset buttons.",
+        "Made for listening" to "Equalizer and sound effects, crossfade and gapless playback, a sleep timer, synced lyrics, Pulse Replay and listening stats, and a player you can style your own way.",
+        "Your data" to "Your music, playlists and listening history stay on your phone. Signing in with Google and Google Drive backup are optional.",
+        "Contact" to "Questions or ideas? Open Settings > About Pulse > Help & Support, or email $FEEDBACK_EMAIL."
+    )
+)
+
+@Composable
+fun WhatsNewPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    InfoPage(
+        "What's New", onBack, listOf(
+            "" to "Version ${versionName(ctx)}",
+            "A new Settings and About" to "Settings is now grouped into Playback, Music Library, Appearance, Notifications & Controls, Storage & Data and About & Support. About has a clear list of links, legal pages and support.",
+            "Sound" to "Crossfade, gapless playback, volume levelling, skip silence and an equalizer with sound effects and presets.",
+            "Library" to "Fix songs (titles, artists and covers), tag editing, hide short songs, smart playlists and a video-to-audio converter.",
+            "Personalise" to "Player styles, widgets, app icon colours, themes and fonts.",
+            "Backup" to "Backup and restore on the phone, and optional Google Drive backup."
+        )
+    )
+}
+
+@Composable
+fun FeaturesPage(onBack: () -> Unit) = InfoPage(
+    "App Features", onBack, listOf(
+        "Playback" to "Play, pause, previous, next, seek, shuffle and repeat. A queue that is kept with your last position. Sleep timer. A-B loop. Crossfade and gapless playback. Continues with the screen off.",
+        "Sound" to "Equalizer, bass boost, surround, reverb and one-tap sound looks. Volume levelling and skip silence.",
+        "Library" to "Songs, albums, artists, genres and playlists with search. Smart playlists that fill themselves from rules. Hide short songs. Scan for new songs.",
+        "Lyrics" to "Synced and plain lyrics, saved on the phone so they work offline afterwards.",
+        "Tools" to "Fix songs, tag editor, and a converter that saves the sound of a video as an audio file.",
+        "Insights" to "Pulse Replay and listening stats.",
+        "Personalisation" to "Player styles, home screen widgets, app icon colours, themes, fonts and the Style Center.",
+        "Controls" to "Notification and lock screen controls, Bluetooth and headset buttons, and optional new-song notifications.",
+        "Backup" to "Backup and restore, plus optional Google Drive backup."
+    )
+)
+
+@Composable
+fun OpenSourcePage(onBack: () -> Unit) = InfoPage(
+    "Open Source Licenses", onBack, listOf(
+        "" to "Pulse Music is built with the open-source software below. Thank you to everyone who makes it.",
+        "Libraries" to "AndroidX Media3 (ExoPlayer, Session, Common) - Apache License 2.0\nAndroidX Core, Activity, Lifecycle - Apache License 2.0\nJetpack Compose and Material 3 and Material icons - Apache License 2.0\nCoil - Apache License 2.0\nGoogle Play services Auth, Credentials and Google ID - Google APIs terms\njaudiotagger - GNU LGPL 2.1 or later",
+        "Fonts" to "Inter, Poppins, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief, Bitter, DM Sans, Lora, Montserrat, Open Sans and Source Sans 3 - SIL Open Font License 1.1\nRoboto - Apache License 2.0",
+        "Lyrics" to "Lyrics are looked up from LRCLIB, a free community lyrics service, only when you open the lyrics screen or switch on lyrics download.",
+        "Full texts" to "The full text of each license is available from the project that publishes the library or font."
+    )
+)
+
+@Composable
+fun CopyrightPage(onBack: () -> Unit) = InfoPage(
+    "Copyright Notice", onBack, listOf(
+        "" to "\u00A9 2026 Pulse Music. All rights reserved.",
+        "The app" to "The Pulse Music name, logo, design and app code belong to their owners and may not be copied or sold without permission.",
+        "Your music" to "The songs on your phone belong to their artists and rights holders. Pulse only plays files you already have and never uploads them. Backup files hold your playlists and settings, not your music.",
+        "Third-party content" to "Lyrics, covers and song details come from third-party services and belong to their owners.",
+        "Reporting a problem" to "If you think something in Pulse breaks your rights, email $FEEDBACK_EMAIL with the details."
+    )
+)
+
+@Composable
+fun LegalInfoPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    SetScaffold("Licenses & Legal Information", onBack) {
+        Column(Modifier.padding(top = 8.dp)) {
+            SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser, external = true) { openUrl(ctx, PULSE_PRIVACY_URL) }
+            SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description, external = true) { openUrl(ctx, PULSE_TERMS_URL) }
+        }
+        Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Text("Notices", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Pulse Music is provided as it is, without warranty. Android, Google, Google Drive and other names are trademarks of their owners and are used only to say what Pulse works with. Open-source libraries and fonts are listed under Open Source Licenses.",
+                fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.75f)
+            )
+        }
+    }
+}

@@ -95,8 +95,8 @@ private val Faq = listOf(
 )
 
 @Composable
-fun HelpFeedbackPage(onBack: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+fun HelpFeedbackPage(startTab: Int = 0, onBack: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     Column(Modifier.fillMaxSize().background(AppBg)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }

@@ -136,8 +136,13 @@ private fun SwitchRow(title: String, body: String, checked: Boolean, enabled: Bo
 
 // ---- settings ------------------------------------------------------------------------------------------
 
+/**
+ * The playback options. [section] 0 shows everything (old layout). The Settings list opens one part at a time:
+ * 1 audio quality, 2 audio output, 3 playback behaviour, 4 crossfade and gapless, 5 notifications,
+ * 6 lock screen controls, 7 Bluetooth controls.
+ */
 @Composable
-fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
+fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit, section: Int = 0) {
     val ctx = LocalContext.current
     val ex = vm.extras
     val xfade = ex.getInt("fx_xfade", 0)
@@ -153,255 +158,220 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit) {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
 
-    PageFrame(vm, stringResource(R.string.playback_settings), onBack) {
-        PageCard {
-            Column(Modifier.padding(vertical = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.crossfade), Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text(if (xfade == 0) stringResource(R.string.off) else "${xfade}s", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Text(
-                    stringResource(R.string.crossfade_body),
-                    color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp)
-                )
-                LiveSlider(xfade, 12, true, steps = 11) { vm.setFx("xfade", it) }
-                Row(Modifier.fillMaxWidth()) {
-                    Text("0s", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("12s", color = Color.Gray, fontSize = 12.sp)
-                }
+    val div: @Composable () -> Unit = { HorizontalDivider(color = HairLine) }
+
+    val crossfadeBlock: @Composable () -> Unit = {
+        Column(Modifier.padding(vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.crossfade), Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(if (xfade == 0) stringResource(R.string.off) else "${xfade}s", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                "Gapless playback",
-                "Songs flow into each other with no pause, good for live albums and mixes. Turning it off switches crossfade on (3s).",
-                ex.getInt("fx_gapless", 1) == 1
-            ) { vm.setFx("gapless", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    try {
-                        // Opens the system battery list (no special permission needed, Google Play friendly)
-                        ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    } catch (t: Throwable) {
-                        try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) { }
-                    }
-                }.padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.bg_permission), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (unrestricted) stringResource(R.string.bg_allowed)
-                        else stringResource(R.string.bg_tap),
-                        color = Color.Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 3.dp, end = 12.dp)
-                    )
-                }
-                Text(if (unrestricted) "✓" else stringResource(R.string.allow), color = PulsePink, fontSize = if (unrestricted) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.sim_playback), stringResource(R.string.sim_playback_body),
-                ex.getInt("fx_focus", 0) == 1
-            ) { vm.setFx("focus", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.skip_silence), stringResource(R.string.skip_silence_body),
-                ex.getInt("fx_skip", 0) == 1
-            ) { vm.setFx("skip", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.hide_nav), stringResource(R.string.hide_nav_body),
-                vm.hideNav
-            ) { vm.chooseHideNav(it) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.player_auto_hide), stringResource(R.string.player_auto_hide_body),
-                vm.playerAutoHide
-            ) { vm.choosePlayerAutoHide(it) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.vol_norm), stringResource(R.string.vol_norm_body),
-                ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
-            ) { vm.setFx("norm", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                stringResource(R.string.t_new_song_notif), stringResource(R.string.t_new_song_notif_sub),
-                newSongNotif
-            ) {
-                newSongNotif = it
-                NewSongSettings.setEnabled(ctx, it)
-                if (it) {
-                    NewSongNotifier.resetBaseline(ctx)
-                    if (android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
-                NewSongNotifier.schedule(ctx)
-            }
-            if (newSongNotif) {
-                HorizontalDivider(color = HairLine)
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        val ok = NewSongNotifier.showTest(ctx)
-                        android.widget.Toast.makeText(
-                            ctx,
-                            if (ok) "Test notification sent" else "Notifications are blocked for Pulse. Allow them in Android settings.",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    }.padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Send test notification", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("Test", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-                HorizontalDivider(color = HairLine)
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        val now = NewSongNotifier.check(ctx, ignoreVisible = true)
-                        val run = NewSongSettings.lastRun(ctx)
-                        val bg = if (run == 0L) "never" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(run)) + " (" + NewSongSettings.lastStatus(ctx) + ")"
-                        android.widget.Toast.makeText(ctx, now + ". Background check last ran: " + bg, android.widget.Toast.LENGTH_LONG).show()
-                    }.padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Check for new songs now", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("Check", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.t_auto_pause_resume), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-        PageCard {
-            SwitchRow(
-                stringResource(R.string.pause_unplug), stringResource(R.string.pause_unplug_body),
-                ex.getInt("fx_noisy", 1) == 1
-            ) { vm.setFx("noisy", if (it) 1 else 0) }
-            HorizontalDivider(color = HairLine)
-
-            val resumeOn = ex.getInt("fx_resume_dev", 0) == 1
-            val win = ex.getInt("fx_resume_win", 10).coerceIn(1, 60)
-            SwitchRow(
-                "Resume when headphones reconnect",
-                "Continues the music if it paused because headphones or Bluetooth disconnected and you reconnect within the time below. A song you paused yourself stays paused.",
-                resumeOn
-            ) { vm.setFx("resume_dev", if (it) 1 else 0) }
-            if (resumeOn) {
-                Column(Modifier.padding(bottom = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.t_reconnect_within), Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
-                        Text("$win min", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    LiveSlider(win, 60, true) { vm.setFx("resume_win", it.coerceAtLeast(1)) }
-                }
-            }
-            HorizontalDivider(color = HairLine)
-
-            SwitchRow(
-                "Start music when Bluetooth connects",
-                "Starts your last queue when a car or Bluetooth speaker connects. Works while Pulse is still running in the background (Android may block it after the app was fully closed).",
-                ex.getInt("fx_start_bt", 0) == 1
-            ) { vm.setFx("start_bt", if (it) 1 else 0) }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.t_lock_screen), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-        PageCard {
-            SwitchRow(
-                "Favorite and repeat buttons",
-                "Adds a heart and a repeat button to the notification and the lock screen player.",
-                ex.getInt("fx_lock_btn", 1) == 1
-            ) { vm.setFx("lock_btn", if (it) 1 else 0) }
-        }
-        Spacer(Modifier.height(16.dp))
-        PageCard {
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-                }.padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.app_info), Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+            Text(
+                stringResource(R.string.crossfade_body),
+                color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp)
+            )
+            LiveSlider(xfade, 12, true, steps = 11) { vm.setFx("xfade", it) }
+            Row(Modifier.fillMaxWidth()) {
+                Text("0s", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("12s", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }
-}
-
-// ---- about ---------------------------------------------------------------------------------------------
-
-/** One plain row of the About page: label on the left, arrow on the right. */
-@Composable
-private fun AboutLine(label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(28.dp))
+    val gaplessBlock: @Composable () -> Unit = {
+        SwitchRow(
+            "Gapless playback",
+            "Songs flow into each other with no pause, good for live albums and mixes. Turning it off switches crossfade on (3s).",
+            ex.getInt("fx_gapless", 1) == 1
+        ) { vm.setFx("gapless", if (it) 1 else 0) }
     }
-}
-
-@Composable
-fun AboutPage(vm: PlayerVM, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (t: Throwable) { "" }
-    val glow = Color(0xFF9B5CFF)   // the purple of the app icon
-    Column(Modifier.fillMaxSize().background(AppBg)) {
+    val bgBlock: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, top = 4.dp),
+            Modifier.fillMaxWidth().clickable {
+                try {
+                    // Opens the system battery list (no special permission needed, Google Play friendly)
+                    ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (t: Throwable) {
+                    try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) { }
+                }
+            }.padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text("About us", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-        }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            // app icon with a soft glow behind it, then the name and version
-            Box(Modifier.fillMaxWidth().height(340.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(340.dp).background(
-                        Brush.radialGradient(listOf(glow.copy(alpha = 0.45f), glow.copy(alpha = 0.16f), Color.Transparent))
-                    )
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.bg_permission), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (unrestricted) stringResource(R.string.bg_allowed)
+                    else stringResource(R.string.bg_tap),
+                    color = Color.Gray, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 3.dp, end = 12.dp)
                 )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(112.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF121212)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.foundation.Image(
-                            androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher_foreground), null,
-                            Modifier.fillMaxSize()
-                        )
-                    }
-                    Spacer(Modifier.height(26.dp))
-                    Text("Pulse Music", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Spacer(Modifier.height(6.dp))
-                    Text(version ?: "", fontSize = 17.sp, color = Color.White.copy(alpha = 0.5f))
+            }
+            Text(if (unrestricted) "✓" else stringResource(R.string.allow), color = PulsePink, fontSize = if (unrestricted) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    val focusBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.sim_playback), stringResource(R.string.sim_playback_body),
+            ex.getInt("fx_focus", 0) == 1
+        ) { vm.setFx("focus", if (it) 1 else 0) }
+    }
+    val skipBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.skip_silence), stringResource(R.string.skip_silence_body),
+            ex.getInt("fx_skip", 0) == 1
+        ) { vm.setFx("skip", if (it) 1 else 0) }
+    }
+    val hideNavBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.hide_nav), stringResource(R.string.hide_nav_body),
+            vm.hideNav
+        ) { vm.chooseHideNav(it) }
+    }
+    val autoHideBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.player_auto_hide), stringResource(R.string.player_auto_hide_body),
+            vm.playerAutoHide
+        ) { vm.choosePlayerAutoHide(it) }
+    }
+    val normBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.vol_norm), stringResource(R.string.vol_norm_body),
+            ex.getInt("fx_norm", 0) == 1, enabled = ex.getBoolean("fx_norm_ok", true)
+        ) { vm.setFx("norm", if (it) 1 else 0) }
+    }
+    val newSongBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.t_new_song_notif), stringResource(R.string.t_new_song_notif_sub),
+            newSongNotif
+        ) {
+            newSongNotif = it
+            NewSongSettings.setEnabled(ctx, it)
+            if (it) {
+                NewSongNotifier.resetBaseline(ctx)
+                if (android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            NewSongNotifier.schedule(ctx)
+        }
+        if (newSongNotif) {
+            HorizontalDivider(color = HairLine)
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    val ok = NewSongNotifier.showTest(ctx)
+                    android.widget.Toast.makeText(
+                        ctx,
+                        if (ok) "Test notification sent" else "Notifications are blocked for Pulse. Allow them in Android settings.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Send test notification", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Test", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            HorizontalDivider(color = HairLine)
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    val now = NewSongNotifier.check(ctx, ignoreVisible = true)
+                    val run = NewSongSettings.lastRun(ctx)
+                    val bg = if (run == 0L) "never" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(run)) + " (" + NewSongSettings.lastStatus(ctx) + ")"
+                    android.widget.Toast.makeText(ctx, now + ". Background check last ran: " + bg, android.widget.Toast.LENGTH_LONG).show()
+                }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Check for new songs now", Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Check", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    val noisyBlock: @Composable () -> Unit = {
+        SwitchRow(
+            stringResource(R.string.pause_unplug), stringResource(R.string.pause_unplug_body),
+            ex.getInt("fx_noisy", 1) == 1
+        ) { vm.setFx("noisy", if (it) 1 else 0) }
+    }
+    val resumeBlock: @Composable () -> Unit = {
+        val resumeOn = ex.getInt("fx_resume_dev", 0) == 1
+        val win = ex.getInt("fx_resume_win", 10).coerceIn(1, 60)
+        SwitchRow(
+            "Resume when headphones reconnect",
+            "Continues the music if it paused because headphones or Bluetooth disconnected and you reconnect within the time below. A song you paused yourself stays paused.",
+            resumeOn
+        ) { vm.setFx("resume_dev", if (it) 1 else 0) }
+        if (resumeOn) {
+            Column(Modifier.padding(bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.t_reconnect_within), Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+                    Text("$win min", color = PulsePink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
+                LiveSlider(win, 60, true) { vm.setFx("resume_win", it.coerceAtLeast(1)) }
             }
-            Spacer(Modifier.height(4.dp))
-            AboutLine("QuotesNova website") { openUrl(ctx, "https://www.quotesnova.com") }
-            SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
-                AboutLine(label) { openUrl(ctx, url) }
+        }
+    }
+    val btBlock: @Composable () -> Unit = {
+        SwitchRow(
+            "Start music when Bluetooth connects",
+            "Starts your last queue when a car or Bluetooth speaker connects. Works while Pulse is still running in the background (Android may block it after the app was fully closed).",
+            ex.getInt("fx_start_bt", 0) == 1
+        ) { vm.setFx("start_bt", if (it) 1 else 0) }
+    }
+    val lockBlock: @Composable () -> Unit = {
+        SwitchRow(
+            "Favorite and repeat buttons",
+            "Adds a heart and a repeat button to the notification and the lock screen player.",
+            ex.getInt("fx_lock_btn", 1) == 1
+        ) { vm.setFx("lock_btn", if (it) 1 else 0) }
+    }
+    val appInfoBlock: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+            }.padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.app_info), Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.6f))
+        }
+    }
+
+    val title = when (section) {
+        1 -> "Audio Quality"
+        2 -> "Audio Output"
+        3 -> "Playback Behaviour"
+        4 -> "Crossfade & Gapless"
+        5 -> "Notifications"
+        6 -> "Lock Screen Controls"
+        7 -> "Bluetooth Controls"
+        else -> stringResource(R.string.playback_settings)
+    }
+
+    PageFrame(vm, title, onBack) {
+        when (section) {
+            1 -> PageCard { normBlock(); div(); skipBlock() }
+            2 -> PageCard { noisyBlock(); div(); resumeBlock() }
+            3 -> PageCard { bgBlock(); div(); focusBlock(); div(); hideNavBlock(); div(); autoHideBlock() }
+            4 -> PageCard { crossfadeBlock(); div(); gaplessBlock() }
+            5 -> {
+                PageCard { newSongBlock() }
+                Spacer(Modifier.height(16.dp))
+                PageCard { appInfoBlock() }
             }
-            AboutLine("Send feedback") { sendFeedback(ctx) }
-            AboutLine("Privacy Policy") { openUrl(ctx, "https://privacy.pulsemusic.quotesnova.com") }
-            AboutLine("Terms of Use") { openUrl(ctx, "https://terms.pulsemusic.quotesnova.com") }
-            Text(
-                "\u00A9 2026 QuotesNova",
-                Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp
-            )
-            Spacer(Modifier.height(24.dp))
-            Spacer(Modifier.navigationBarsPadding())
+            6 -> PageCard { lockBlock() }
+            7 -> PageCard { btBlock() }
+            else -> {
+                PageCard {
+                    crossfadeBlock(); div(); gaplessBlock(); div(); bgBlock(); div(); focusBlock(); div(); skipBlock(); div()
+                    hideNavBlock(); div(); autoHideBlock(); div(); normBlock(); div(); newSongBlock()
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.t_auto_pause_resume), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                PageCard { noisyBlock(); div(); resumeBlock(); div(); btBlock() }
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.t_lock_screen), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                PageCard { lockBlock() }
+                Spacer(Modifier.height(16.dp))
+                PageCard { appInfoBlock() }
+            }
         }
     }
 }
-
 
 // ---- equalizer -----------------------------------------------------------------------------------------
 
