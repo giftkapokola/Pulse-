@@ -65,9 +65,11 @@ class MainActivity : ComponentActivity() {
         handleOpenIntent(intent)
         NewSongNotifier.schedule(this)
         // Cloud sync: shortly after opening, and 20 seconds after the last library change
+        // create the view model BEFORE snapshotFlow: state first created inside it cannot be read later
+        val model = vm
         lifecycleScope.launch {
             androidx.compose.runtime.snapshotFlow {
-                listOf(vm.loaded, vm.playlists, vm.favorites, vm.playCounts, vm.history, vm.ruleLists)
+                listOf(model.loaded, model.playlists, model.favorites, model.playCounts, model.history, model.ruleLists)
             }.collectLatest {
                 delay(20_000)
                 CloudSync.sync(applicationContext, vm)
