@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 
 val PulsePink = Color(0xFFFF2D78)
@@ -94,6 +95,8 @@ val HeaderStyles: List<HeaderStyle> get() = BuiltInStyles + ThemeStore.online + 
 
 /** Diagonal colour wash that fades to black at the bottom, as the header fade. */
 fun headerBrushes(style: Int): Pair<Brush, Brush> {
+    // All black / dark blue themes: one plain colour, no gradient, no fade
+    ThemeMode.look.header?.let { c -> return SolidColor(c) to SolidColor(Color.Transparent) }
     val s = HeaderStyles[style.coerceIn(0, HeaderStyles.lastIndex)]
     return Brush.linearGradient(s.colors) to Brush.verticalGradient(
         0f to Color.Transparent, 0.45f to Color.Transparent, 1f to AppBg

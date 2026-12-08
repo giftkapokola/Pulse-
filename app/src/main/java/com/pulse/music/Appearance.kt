@@ -33,7 +33,9 @@ import androidx.compose.ui.unit.sp
 /** One dark look. [bg] is the page, [card] is cards and fields, [cardAlt] is menus, dialogs and top bars. */
 class DarkLook(
     val id: String, val label: String, val note: String,
-    val bg: Color, val card: Color, val cardAlt: Color, val container: Color, val containerHigh: Color
+    val bg: Color, val card: Color, val cardAlt: Color, val container: Color, val containerHigh: Color,
+    /** When set, the headers (Me and the library) are this one plain colour instead of the Style Center gradient. */
+    val header: Color? = null
 )
 
 val DarkLooks = listOf(
@@ -42,7 +44,11 @@ val DarkLooks = listOf(
     DarkLook("charcoal", "Dark", "Soft dark grey, easier on the eyes at night.",
         Color(0xFF121212), Color(0xFF1E1E1E), Color(0xFF262626), Color(0xFF1E1E1E), Color(0xFF2A2A2A)),
     DarkLook("midnight", "Midnight blue", "Deep blue-black.",
-        Color(0xFF0B0E14), Color(0xFF161B26), Color(0xFF1C2230), Color(0xFF151A24), Color(0xFF1F2636))
+        Color(0xFF0B0E14), Color(0xFF161B26), Color(0xFF1C2230), Color(0xFF151A24), Color(0xFF1F2636)),
+    DarkLook("black_all", "All black (header too)", "Pure black everywhere, including the header. No colour gradient.",
+        Color.Black, Color(0xFF1C1C1C), Color(0xFF202020), Color(0xFF1A1A1A), Color(0xFF222222), header = Color.Black),
+    DarkLook("navy_all", "Dark blue (header too)", "Deep dark blue everywhere, including the header. No colour gradient.",
+        Color(0xFF0A1226), Color(0xFF142042), Color(0xFF1A2850), Color(0xFF111B38), Color(0xFF1C2A52), header = Color(0xFF0A1226))
 )
 
 /** Holds the chosen dark look. Changing it redraws the app straight away. */
