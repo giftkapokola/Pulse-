@@ -134,7 +134,7 @@ import androidx.compose.ui.unit.sp
 
 // ---------------- Edit these ----------------
 // Link people get when they share the app (your APK download page or Play Store page). Leave "" to share text only.
-private const val APP_SHARE_URL = "https://github.com/giftkapokola/pulse/releases/latest/download/PulseMusic.apk"
+internal const val APP_SHARE_URL = "https://github.com/giftkapokola/pulse/releases/latest/download/PulseMusic.apk"
 // Where "Send feedback" emails go.
 const val FEEDBACK_EMAIL = "support@mail.quotesnova.com"
 // Social links. A row with an empty link is not shown. Fill the link in and it appears.
@@ -191,13 +191,13 @@ fun sendFeedback(ctx: android.content.Context, subject: String = "Pulse Music fe
 private const val UPDATE_API = "https://api.github.com/repos/giftkapokola/pulse/releases/latest"
 
 /** The build number of the installed app (versionName is 1.0.<build>). */
-private fun currentBuild(ctx: android.content.Context): Int {
+internal fun currentBuild(ctx: android.content.Context): Int {
     val v = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { null }
     return v?.substringAfterLast('.')?.toIntOrNull() ?: 0
 }
 
 /** The newest build number published in the downloads repo, or null if it could not be read. */
-private suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
+internal suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
     val conn = URL(UPDATE_API).openConnection() as HttpURLConnection
     try {
         conn.connectTimeout = 10000

@@ -307,13 +307,17 @@ fun Root(vm: PlayerVM) {
     val rootView = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(vm.hideNav) { applyNavBar(rootView, vm.hideNav) }
     var granted by remember { mutableStateOf(hasAudioPermission(ctx)) }
+    // New installs (no music permission yet, welcome never shown) get the welcome and permissions screen first.
+    var welcomeDone by remember { mutableStateOf(Onboarding.welcomeDone(ctx) || granted) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = hasAudioPermission(ctx)
     }
     LaunchedEffect(granted) { if (granted) vm.refresh() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (!granted) {
+        if (!welcomeDone) {
+            WelcomeFlow { welcomeDone = true; granted = hasAudioPermission(ctx) }
+        } else if (!granted) {
             Column(
                 Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -337,6 +341,7 @@ fun Root(vm: PlayerVM) {
             }
         } else {
             CompositionLocalProvider(LocalLyricKeys provides vm.lyricKeys) { Shell(vm) }
+            UpdatePrompt()
         }
     }
 }
@@ -1431,7 +1436,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
     }
 }
 
-// ---- header tabs (Muso style) -------------------------------------------------------------------------
+// ---- header tabs -------------------------------------------------------------------------
 
 /** Big scrolling tab names in the gradient header. The open tab is white with a short underline, the others are dimmed. */
 @Composable
@@ -1557,6 +1562,10 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val item = vm.current
     val lyricsUi = rememberLyricsUi(vm)
     val pagerState = rememberPagerState(pageCount = { 2 })
+    var showLyricsHint by remember { mutableStateOf(!Onboarding.lyricsHintShown(quoteCtx)) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage == 1 && showLyricsHint) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
+    }
     val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.55f else 0f, label = "lyricsDim")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
@@ -1624,6 +1633,9 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                                     Modifier.align(Alignment.TopCenter).fillMaxWidth(0.82f).padding(top = 8.dp))
                             }
                             LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
+                            if (showLyricsHint && item != null) {
+                                SwipeLyricsHint(Modifier.align(Alignment.Center)) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
+                            }
                         }
                     } else {
                         LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 22.sp, bottomPad = 80.dp, lead = 2)
