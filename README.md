@@ -10,7 +10,7 @@ An offline music player for Android. It plays the songs already on the phone (no
 - Playlists are saved on the phone
 
 ## Look
-- Muso-style gradient header (Songs / Albums / Artists / Playlists), floating mini player with a spinning vinyl, and a **Me** screen
+- Gradient header (Songs / Albums / Artists / Playlists), floating mini player with a spinning vinyl, and a **Me** screen
   (profile icon, top right): playing time, Style Center (5 header colours), scan songs, equalizer, sleep timer, app settings, about.
 - Font: **Inter** (bundled, open-source). It is the closest free font to the one ChatGPT uses (Sohne is a paid font and cannot be put in an app).
   Files are in `app/src/main/res/font`; the font is set in `Theme.kt`.
@@ -41,7 +41,7 @@ Each build uses the run number as `versionCode`, so newer builds always count as
 - Font license: Inter, (c) The Inter Project Authors, SIL Open Font License 1.1.
 - Playing time counts while the app process is alive (it keeps counting with the screen off, but not if Android fully closes the app).
 
-## Muso-inspired interface refresh
+## Interface refresh
 
 This revision refreshes the Pulse Music interface with a black-and-pink visual system, a multi-colour gradient library/profile header, a compact artwork mini-player, and expanded Me/preferences screens. It keeps the existing Media3 playback service, local MediaStore library, playlists, queue, sleep timer, and Android equalizer integration.
 
@@ -72,3 +72,8 @@ Me shows one short menu. Everything else is under Me > Settings (`SettingsHubPag
 - Equalizer > **Sound effects**: 15 one-tap looks (Spatial, HiFi, Studio, Live Concert, Bass...) that set the equalizer, bass, surround and reverb together (`SoundEffects.kt`).
 - Player: back / forward 10 seconds buttons next to the time.
 - **Cover pass** (`Covers.kt`): after Auto-fix, songs with correct title and artist but no cover get one from Deezer. Text is never changed.
+
+## Settings and About redesign
+Me > Settings and About Pulse use one list style (outline icon, title, grey help line, thin arrow, CAPS section names). Shared pieces are in `SettingsUi.kt`
+(`SetScaffold`, `SetHeader`, `SetRow`, `SetSwitchRow`). The playback options are split into parts: `PlaybackSettingsPage(vm, onBack, section)`.
+About links come from `SocialLinks` in `Me.kt` (empty link = row hidden). Info pages (About, What's New, Features, Licenses, Copyright, Legal) are plain text in `SettingsUi.kt`.
