@@ -54,15 +54,25 @@ const val PLAYER_HIDE_AFTER_MS = 1200L
 fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, onTap: () -> Unit): Modifier = this
     .pointerInput(Unit) {
         val trigger = 40.dp.toPx()
+        val slop = viewConfiguration.touchSlop
+        // the seek bar sits at the bottom; a tap there seeks and must not bring the controls back
+        val seekZone = 140.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val inSeekZone = down.position.y > size.height - seekZone
             var total = Offset.Zero
             var fired = false
+            var moved = false
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    // finger lifted without moving much = a tap. Seen on the Initial pass (and not consumed), so lyric lines or the pager cannot swallow it.
+                    if (!fired && !moved && !inSeekZone) onTap()
+                    break
+                }
                 total += change.positionChange()
+                if (abs(total.x) > slop || abs(total.y) > slop) moved = true
                 // mostly vertical and far enough: up = next, down = previous, once per swipe
                 if (!fired && abs(total.y) >= trigger && abs(total.y) > abs(total.x) * 1.5f) {
                     fired = true
@@ -72,7 +82,6 @@ fun Modifier.hiddenPlayerGestures(onNext: () -> Unit, onPrevious: () -> Unit, on
             }
         }
     }
-    .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
 
 /**
  * The seek bar shown while the controls are hidden: a row of dots and short bars like a waveform. The part already played is
