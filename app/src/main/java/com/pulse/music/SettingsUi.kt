@@ -92,7 +92,7 @@ internal fun SetScaffold(
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontSize = 28.sp, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 1)
+            Text(title, Modifier.weight(1f).padding(start = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
             if (menu.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White) }
@@ -117,7 +117,7 @@ internal fun SetScaffold(
 internal fun SetHeader(text: String) {
     Text(
         text.uppercase(), Modifier.padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 6.dp),
-        style = MaterialTheme.typography.labelLarge, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.55f)
+        fontSize = 13.sp, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.55f)
     )
 }
 
@@ -155,11 +155,11 @@ internal fun SetRow(
         SetIcon(icon, iconRes)
         Spacer(Modifier.width(2.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Normal, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = SetGrey)
         }
         if (!value.isNullOrEmpty()) {
-            Text(value, fontSize = 15.sp, color = SetGrey)
+            Text(value, fontSize = 13.sp, color = SetGrey)
             Spacer(Modifier.width(4.dp))
         }
         if (external) Icon(Icons.Outlined.OpenInNew, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
@@ -183,8 +183,8 @@ internal fun SetSwitchRow(
         SetIcon(icon, null)
         Spacer(Modifier.width(2.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Normal, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = SetGrey)
         }
         Switch(
             checked = checked, onCheckedChange = onChange,

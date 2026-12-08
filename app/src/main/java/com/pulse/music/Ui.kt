@@ -1465,7 +1465,7 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    label, style = MaterialTheme.typography.titleLarge, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    label, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     color = Color.White.copy(alpha = if (on) 1f else 0.5f)
                 )
                 Spacer(Modifier.height(4.dp))

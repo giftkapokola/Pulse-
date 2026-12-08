@@ -74,7 +74,7 @@ internal fun PageFrame(vm: PlayerVM, title: String, onBack: () -> Unit, content:
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(title, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Normal, color = Color.White)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
