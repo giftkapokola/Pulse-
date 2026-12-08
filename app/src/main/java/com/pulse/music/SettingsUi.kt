@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -91,7 +92,7 @@ internal fun SetScaffold(
     Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-            Text(title, Modifier.weight(1f).padding(start = 8.dp), fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontSize = 28.sp, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 1)
             if (menu.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Color.White) }
@@ -116,7 +117,7 @@ internal fun SetScaffold(
 internal fun SetHeader(text: String) {
     Text(
         text.uppercase(), Modifier.padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 6.dp),
-        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.55f)
+        style = MaterialTheme.typography.labelLarge, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.55f)
     )
 }
 
@@ -154,8 +155,8 @@ internal fun SetRow(
         SetIcon(icon, iconRes)
         Spacer(Modifier.width(2.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
         }
         if (!value.isNullOrEmpty()) {
             Text(value, fontSize = 15.sp, color = SetGrey)
@@ -182,8 +183,8 @@ internal fun SetSwitchRow(
         SetIcon(icon, null)
         Spacer(Modifier.width(2.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
+            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, lineHeight = 20.sp, color = SetGrey)
         }
         Switch(
             checked = checked, onCheckedChange = onChange,
@@ -214,8 +215,7 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
     val glow = Color(0xFF9B5CFF)
 
     SetScaffold(
-        "About Pulse", onBack,
-        menu = listOf("Share Pulse" to { shareApp(ctx) }, "Send feedback" to { sendFeedback(ctx) })
+        "About Pulse", onBack
     ) {
         // header: icon, name, tagline, version pill, short description
         Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -227,13 +227,13 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
                 androidx.compose.foundation.Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(18.dp))
-            Text("Pulse Music", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Pulse Music", fontSize = 30.sp, fontWeight = FontWeight.Normal, color = Color.White)
             Spacer(Modifier.height(8.dp))
             Text("YOUR MUSIC. YOUR EXPERIENCE.", fontSize = 14.sp, color = SetGrey)
             Spacer(Modifier.height(12.dp))
             Text(
                 "Version $version", Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF262626)).padding(horizontal = 16.dp, vertical = 6.dp),
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White
+                fontSize = 15.sp, fontWeight = FontWeight.Normal, color = Color.White
             )
             Spacer(Modifier.height(14.dp))
             Text(
@@ -251,22 +251,8 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
         SetRow("Open Source Licenses", "Third-party libraries and acknowledgements.", Icons.Outlined.Code) { onOpen(PAGE_OSS) }
         SetDivider()
 
-        SetHeader("Connect with us")
+        SetHeader("Website")
         SetRow("Official Website", "Visit the Pulse Music website.", Icons.Outlined.Public, external = true) { openUrl(ctx, PULSE_SITE) }
-        // Every social link that has an address in SocialLinks (Me.kt). A link left empty there is not shown.
-        SocialLinks.filter { it.second.isNotBlank() }.forEach { (label, url, _) ->
-            val l = label.lowercase()
-            when {
-                "instagram" in l -> SetRow("Instagram", "Follow us on Instagram.", iconRes = R.drawable.ic_instagram, external = true) { openUrl(ctx, url) }
-                "facebook" in l -> SetRow("Facebook", "Connect with our community.", iconRes = R.drawable.ic_facebook, external = true) { openUrl(ctx, url) }
-                "youtube" in l -> SetRow("YouTube", "Watch our videos and updates.", iconRes = R.drawable.ic_youtube, external = true) { openUrl(ctx, url) }
-                "tiktok" in l -> SetRow("TikTok", "Watch short clips from Pulse.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
-                "boomplay" in l -> SetRow("Boomplay", "Listen on our Boomplay profile.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
-                "audiomack" in l -> SetRow("Audiomack", "Listen on our Audiomack profile.", Icons.Outlined.MusicNote, external = true) { openUrl(ctx, url) }
-                else -> SetRow(label, null, Icons.Outlined.Public, external = true) { openUrl(ctx, url) }
-            }
-        }
-        SetRow("Email Us", "Get in touch with our team.", Icons.Outlined.Email, external = true) { sendFeedback(ctx) }
         SetDivider()
 
         SetHeader("Legal")
@@ -277,9 +263,7 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
         SetDivider()
 
         SetHeader("Support")
-        SetRow("Help & Support", "Get assistance with Pulse Music.", Icons.Outlined.HelpOutline) { onHelp(0) }
-        SetRow("Send Feedback", "Share suggestions and report problems.", Icons.Outlined.ChatBubbleOutline) { onHelp(1) }
-        SetRow("Report a Problem", "Tell us about an issue.", Icons.Outlined.BugReport) { sendFeedback(ctx, "Pulse Music problem report") }
+        SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.Outlined.HelpOutline) { onHelp(0) }
         SetDivider()
 
         // footer
@@ -322,7 +306,7 @@ private fun InfoPage(title: String, onBack: () -> Unit, parts: List<Pair<String,
             parts.forEach { (head, body) ->
                 if (head.isNotEmpty()) {
                     Spacer(Modifier.height(18.dp))
-                    Text(head, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(head, fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(body, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.75f))
@@ -338,7 +322,7 @@ fun AboutInfoPage(onBack: () -> Unit) = InfoPage(
         "Your music, in one place" to "Browse songs, albums, artists, genres and playlists, search your library, and keep playing with the screen off from the notification, the lock screen, Bluetooth and headset buttons.",
         "Made for listening" to "Equalizer and sound effects, crossfade and gapless playback, a sleep timer, synced lyrics, Pulse Replay and listening stats, and a player you can style your own way.",
         "Your data" to "Your music, playlists and listening history stay on your phone. Signing in with Google and Google Drive backup are optional.",
-        "Contact" to "Questions or ideas? Open Settings > About Pulse > Help & Support, or email $FEEDBACK_EMAIL."
+        "Contact" to "Questions or ideas? Open Settings > About & Support > Help & Feedback, or email $FEEDBACK_EMAIL."
     )
 )
 
@@ -404,7 +388,7 @@ fun LegalInfoPage(onBack: () -> Unit) {
         }
         Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
             Spacer(Modifier.height(14.dp))
-            Text("Notices", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text("Notices", fontSize = 18.sp, fontWeight = FontWeight.Normal, color = Color.White)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Pulse Music is provided as it is, without warranty. Android, Google, Google Drive and other names are trademarks of their owners and are used only to say what Pulse works with. Open-source libraries and fonts are listed under Open Source Licenses.",

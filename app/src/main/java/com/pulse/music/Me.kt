@@ -342,11 +342,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         // one clean card. Everything else lives under Settings.
         MenuCard {
             MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
-            MenuRow("Help and feedback", Icons.Filled.Email) { openPage(21) }
-            MenuRow("Share Pulse", Icons.Filled.Share) { shareApp(ctx) }
             MenuRow(stringResource(R.string.fix_songs), Icons.Filled.Build) { FixSongsHost.open = true }
-            MenuRow("Follow us", Icons.Filled.Favorite) { openPage(13) }
-            MenuRow(stringResource(R.string.about_us), Icons.Filled.Info) { openPage(3) }
         }
         Spacer(Modifier.height(96.dp))
         Spacer(Modifier.navigationBarsPadding())
@@ -377,7 +373,6 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
 
     SetScaffold(
         stringResource(R.string.t_settings), onBack,
-        menu = listOf("Check for updates" to { checkUpdates() }, "Share Pulse" to { shareApp(ctx) })
     ) {
         SetHeader("Playback")
         SetRow("Audio Quality", "Volume levelling and silence skipping.", Icons.Outlined.GraphicEq) { onOpen(23) }
@@ -427,13 +422,13 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
         SetRow("Account", if (acct.signedIn) acct.name else "Add your name and photo.", Icons.Outlined.AccountCircle) { onOpen(18) }
         SetRow("Daily Quote and Widget", "Quotes on your home screen.", Icons.Outlined.FormatQuote) { onOpen(11) }
         SetRow("QuotesNova Website", "Explore quotes, books and community.", Icons.Outlined.Public) { onOpen(12) }
-        SetRow("Follow Us", "Our music and social pages.", Icons.Outlined.FavoriteBorder) { onOpen(13) }
-        SetRow("Share Pulse", "Tell a friend about Pulse Music.", Icons.Outlined.Share) { shareApp(ctx) }
         SetRow("Check for Updates", "See if a newer version is available.", Icons.Outlined.SystemUpdate) { checkUpdates() }
         SetDivider()
 
         SetHeader("About & Support")
-        SetRow("About Pulse", "Application information and social links.", Icons.Outlined.Info) { onOpen(3) }
+        SetRow("About Pulse", "Application information and legal pages.", Icons.Outlined.Info) { onOpen(3) }
+        SetRow("Share Pulse", "Tell a friend about Pulse Music.", Icons.Outlined.Share) { shareApp(ctx) }
+        SetRow("Follow Us", "Our music and social pages.", Icons.Outlined.FavoriteBorder) { onOpen(13) }
         SetRow("Privacy Policy", "How we handle your information.", Icons.Outlined.VerifiedUser) { openUrl(ctx, PULSE_PRIVACY_URL) }
         SetRow("Terms & Conditions", "Terms governing application usage.", Icons.Outlined.Description) { openUrl(ctx, PULSE_TERMS_URL) }
         SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.Outlined.ChatBubbleOutline) { onOpen(21) }
@@ -500,7 +495,7 @@ private fun PlainRow(label: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        Text(label, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Normal, color = Color.White)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(22.dp))
     }
 }
