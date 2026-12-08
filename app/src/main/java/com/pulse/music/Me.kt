@@ -188,7 +188,7 @@ fun sendFeedback(ctx: android.content.Context, subject: String = "Pulse Music fe
     }
 }
 
-private const val UPDATE_API = "https://api.github.com/repos/giftkapokola/pulse/releases/latest"
+private const val UPDATE_API = "https://api.github.com/repos/giftkapokola/pulse/releases?per_page=10"
 
 /** The build number of the installed app (versionName is 1.0.<build>). */
 internal fun currentBuild(ctx: android.content.Context): Int {
@@ -196,7 +196,7 @@ internal fun currentBuild(ctx: android.content.Context): Int {
     return v?.substringAfterLast('.')?.toIntOrNull() ?: 0
 }
 
-/** The newest build number published in the downloads repo, or null if it could not be read. */
+/** Newest build number among the published releases. The list is used (not /releases/latest) so builds marked as pre-release are seen too. */
 internal suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
     val conn = URL(UPDATE_API).openConnection() as HttpURLConnection
     try {
@@ -205,7 +205,15 @@ internal suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         if (conn.responseCode !in 200..299) return@withContext null
         val body = conn.inputStream.bufferedReader().use { it.readText() }
-        JSONObject(body).optString("tag_name").trimStart('v', 'V').substringAfterLast('.').toIntOrNull()
+        val arr = org.json.JSONArray(body)
+        var best: Int? = null
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            if (r.optBoolean("draft")) continue
+            val n = r.optString("tag_name").trimStart('v', 'V').substringAfterLast('.').toIntOrNull() ?: continue
+            if (best == null || n > best) best = n
+        }
+        best
     } catch (e: Exception) {
         null
     } finally {
@@ -355,6 +363,7 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
+    var latestFound by remember { mutableIntStateOf(0) }
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     AccountState.ensureLoaded(ctx.applicationContext)
     val acct = AccountState.profile
@@ -363,6 +372,7 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
         upd = 1
         scope.launch {
             val latest = latestBuild()
+            if (latest != null && latest > currentBuild(ctx)) latestFound = latest
             upd = when {
                 latest == null -> 4
                 latest > currentBuild(ctx) -> 3
@@ -440,7 +450,8 @@ private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> U
             Text("Your Music. Your Experience.", fontSize = 15.sp, color = Color.White.copy(alpha = 0.5f))
         }
     }
-    if (upd != 0) {
+    if (upd == 3) UpdateDialog(latestFound, onClose = { upd = 0 })
+    else if (upd != 0) {
         AlertDialog(
             onDismissRequest = { upd = 0 },
             title = { Text(stringResource(R.string.t_updates)) },

@@ -59,10 +59,10 @@ object Onboarding {
     fun lyricsHintShown(ctx: Context) = sp(ctx).getBoolean("lyrics_hint", false)
     fun setLyricsHintShown(ctx: Context) { sp(ctx).edit().putBoolean("lyrics_hint", true).apply() }
 
-    /** Look for a new version at most once a day. */
+    /** Look for a new version every time the app opens, unless the person tapped Later in the last 24 hours. */
     private const val DAY_MS = 24L * 60 * 60 * 1000
-    fun updateCheckDue(ctx: Context) = System.currentTimeMillis() - sp(ctx).getLong("update_checked", 0L) > DAY_MS
-    fun markUpdateChecked(ctx: Context) { sp(ctx).edit().putLong("update_checked", System.currentTimeMillis()).apply() }
+    fun updateCheckDue(ctx: Context) = System.currentTimeMillis() > sp(ctx).getLong("update_snooze_until", 0L)
+    fun snoozeUpdate(ctx: Context) { sp(ctx).edit().putLong("update_snooze_until", System.currentTimeMillis() + DAY_MS).apply() }
 }
 
 // ---- welcome and permissions (new users only) -------------------------------------------------------
@@ -136,25 +136,18 @@ fun WelcomeFlow(onFinished: () -> Unit) {
 
 // ---- update prompt --------------------------------------------------------------------------------
 
-/** Looks for a new version when the app opens (at most once a day) and asks the person to update. */
+/** Looks for a new version every time the app opens and asks the person to update. "Later" hides it for a day. */
 @Composable
 fun UpdatePrompt() {
     val ctx = LocalContext.current
-    var show by remember { mutableStateOf(false) }
+    var latestNew by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         if (!Onboarding.updateCheckDue(ctx)) return@LaunchedEffect
         val latest = latestBuild() ?: return@LaunchedEffect   // no internet: try again next time
-        Onboarding.markUpdateChecked(ctx)
-        if (latest > currentBuild(ctx)) show = true
+        if (latest > currentBuild(ctx)) latestNew = latest
     }
-    if (show) {
-        AlertDialog(
-            onDismissRequest = { show = false },
-            title = { Text("Update available") },
-            text = { Text("A new version of Pulse Music is available. Update now to get the latest improvements and fixes.") },
-            confirmButton = { TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); show = false }) { Text("Update") } },
-            dismissButton = { TextButton(onClick = { show = false }) { Text("Later") } }
-        )
+    if (latestNew > 0) {
+        UpdateDialog(latestNew, onClose = { latestNew = 0 }, onLater = { Onboarding.snoozeUpdate(ctx); latestNew = 0 })
     }
 }
 
