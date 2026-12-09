@@ -1545,6 +1545,8 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showSleep by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val quoteCtx = LocalContext.current
     var quoteLine by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -1588,7 +1590,8 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage == 1 && showLyricsHint) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
     }
-    val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.55f else 0f, label = "lyricsDim")
+    val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.78f else 0f, label = "lyricsDim")
+    val lyricBlur by androidx.compose.animation.core.animateDpAsState(if (pagerState.currentPage == 1) 28.dp else 0.dp, label = "lyricsBlur")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
     PersonalizeState.ensure(quoteCtx)
@@ -1613,7 +1616,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 )
         ) {
             // Full-screen artwork backdrop inspired by the reference player. The other player styles blur it and show the cover on top.
-            if (pStyle == "cover") Art(bigArt, Modifier.fillMaxSize(), 0.dp)
+            if (pStyle == "cover") Art(bigArt, Modifier.fillMaxSize().blur(lyricBlur), 0.dp)
             else Art(bigArt, Modifier.fillMaxSize().blur(48.dp), 0.dp)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = .50f),
@@ -1634,33 +1637,32 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
+                // top bar: just close and hide, nothing else competes with the cover
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close player", tint = Color.White, modifier = Modifier.size(32.dp)) }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(item?.titleText ?: stringResource(R.string.now_playing), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = Color.White.copy(alpha = .6f), fontSize = 12.sp)
-                    }
+                    Spacer(Modifier.weight(1f))
                     IconButton(onClick = { controlsHidden = true }) {
                         Icon(Icons.Filled.VisibilityOff, stringResource(R.string.hide_controls), tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(24.dp))
                     }
                 }
-                // The cover fills the screen; the lyrics sit right on it. Swipe left for the full timed lyrics.
+                // page 1: the cover. page 2: the lyrics on their own darkened screen (swipe left, or tap the lyrics button)
                 HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
                     if (page == 0) {
                         Box(Modifier.fillMaxSize()) {
                             if (pStyle != "cover") {
                                 PlayerArtwork(pStyle, bigArt, vm.isPlaying, vm.coverColor,
-                                    Modifier.align(Alignment.TopCenter).fillMaxWidth(0.82f).padding(top = 8.dp))
+                                    Modifier.align(Alignment.Center).fillMaxWidth(0.86f))
                             }
-                            LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
-                            if (showLyricsHint && item != null) {
+                            // lyrics show on the cover only in hands-free mode, when the controls are hidden on purpose
+                            if (controlsHidden) {
+                                LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
+                            }
+                            if (showLyricsHint && item != null && !controlsHidden) {
                                 SwipeLyricsHint(Modifier.align(Alignment.Center)) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
                             }
                         }
                     } else {
-                        LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 18.sp, bottomPad = 80.dp, lead = 2)
+                        LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 24.sp, bottomPad = 40.dp, lead = 2)
                     }
                 }
                 AnimatedVisibility(visible = controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
@@ -1675,41 +1677,22 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                 }
                 AnimatedVisibility(visible = !controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(2) { i ->
-                        Box(
-                            Modifier.size(if (pagerState.currentPage == i) 8.dp else 6.dp).clip(CircleShape)
-                                .background(if (pagerState.currentPage == i) Color.White else Color.White.copy(alpha = .4f))
-                        )
+                Spacer(Modifier.height(12.dp))
+                // title, artist, favourite and the "more" menu
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 16.sp, color = Color.White.copy(alpha = .72f))
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(item?.titleText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
-                Text(item?.artistText ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = Color.White.copy(alpha = .72f), textAlign = TextAlign.Center)
-                if (quoteLine.isNotEmpty()) {
-                    Text(quoteLine, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                        color = Color.White.copy(alpha = .6f), textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 6.dp))
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     val fav = vm.currentSong()?.let { vm.isFavorite(it) } == true
-                    IconButton(onClick = { vm.toggleFavoriteCurrent() }) {
-                        Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (fav) PulsePink else Color.White.copy(alpha = .85f))
+                    IconButton(onClick = { vm.toggleFavoriteCurrent() }, modifier = Modifier.size(48.dp)) {
+                        Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (fav) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(26.dp))
                     }
-                    TextButton(onClick = { vm.cycleSpeed() }) {
-                        Text(
-                            (if (vm.speed % 1f == 0f) vm.speed.toInt().toString() else vm.speed.toString().trimEnd('0')) + "x",
-                            color = if (kotlin.math.abs(vm.speed - 1f) < 0.01f) Color.White.copy(alpha = .85f) else PulsePink, fontWeight = FontWeight.Bold
-                        )
+                    IconButton(onClick = { showMore = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.MoreVert, "More", tint = if (vm.sleepActive(now) || kotlin.math.abs(vm.speed - 1f) >= 0.01f || vm.abA >= 0) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(26.dp))
                     }
-                    IconButton(onClick = { showSleep = true }) { Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (vm.sleepActive(now)) PulsePink else Color.White.copy(alpha = .85f)) }
-                    IconButton(onClick = { showLyrics = true }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = Color.White.copy(alpha = .85f)) }
-                    IconButton(onClick = { showEq = true }) { Icon(Icons.Filled.Equalizer, "Sound effects", tint = Color.White.copy(alpha = .85f)) }
-                    IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
                 }
                 val shown = if (dragging) dragValue else position.toFloat()
                 val max = if (duration > 0) duration.toFloat() else 1f
@@ -1717,34 +1700,33 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     onValueChangeFinished = { vm.seekTo(dragValue.toLong()); position = dragValue.toLong(); dragging = false },
                     valueRange = 0f..max, colors = androidx.compose.material3.SliderDefaults.colors(
                         thumbColor = PulsePink, activeTrackColor = PulsePink, inactiveTrackColor = Color.White.copy(alpha = .3f)))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(fmt(shown.toLong()), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { val t = (position - 10000L).coerceAtLeast(0L); vm.seekTo(t); position = t }) {
-                            Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White.copy(alpha = .85f))
-                        }
-                        IconButton(onClick = {
-                            val t = if (duration > 0) (position + 10000L).coerceAtMost(duration) else position + 10000L
-                            vm.seekTo(t); position = t
-                        }) { Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White.copy(alpha = .85f)) }
-                    }
                     Text(fmt(duration), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodySmall)
                 }
-                AbLoopBar(vm, position)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
+                // the main controls, big and close together for one-handed use
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.toggleShuffle() }) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (vm.shuffle) PulsePink else Color.White) }
-                    IconButton(onClick = { vm.previous() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(36.dp)) }
-                    FilledIconButton(onClick = { vm.togglePlay() }, modifier = Modifier.size(74.dp), colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PulsePink)) {
-                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(42.dp))
+                    IconButton(onClick = { vm.toggleShuffle() }, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Shuffle, "Shuffle", tint = if (vm.shuffle) PulsePink else Color.White) }
+                    IconButton(onClick = { vm.previous() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Filled.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(42.dp)) }
+                    FilledIconButton(onClick = { vm.togglePlay() }, modifier = Modifier.size(80.dp), colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PulsePink)) {
+                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(46.dp))
                     }
-                    IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(36.dp)) }
-                    IconButton(onClick = { vm.cycleRepeat() }) {
+                    IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Filled.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(42.dp)) }
+                    IconButton(onClick = { vm.cycleRepeat() }, modifier = Modifier.size(48.dp)) {
                         Icon(if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
                             tint = if (vm.repeat == Player.REPEAT_MODE_OFF) Color.White else PulsePink)
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(8.dp))
+                // bottom row, like Apple Music: lyrics on the left, queue on the right
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(if (pagerState.currentPage == 1) 0 else 1) } }) {
+                        Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = if (pagerState.currentPage == 1) PulsePink else Color.White.copy(alpha = .85f))
+                    }
+                    IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
+                }
+                Spacer(Modifier.height(6.dp))
                 }
                 }
             }
@@ -1752,6 +1734,17 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     }
 
     if (showQueue) QueueDialog(vm) { showQueue = false }
+    if (showMore) {
+        PlayerMoreSheet(
+            vm = vm, position = position, sleepOn = vm.sleepActive(now), quote = quoteLine,
+            onSkip = { d ->
+                val t = (position + d).coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+                vm.seekTo(t); position = t
+            },
+            onSleep = { showSleep = true }, onEq = { showEq = true }, onLyricsSettings = { showLyrics = true },
+            onDismiss = { showMore = false }
+        )
+    }
     if (showSleep) {
         BackHandler { showSleep = false }
         Surface(Modifier.fillMaxSize(), color = AppBg) { SleepTimerPage(vm, vm.sleepActive(now)) { showSleep = false } }
