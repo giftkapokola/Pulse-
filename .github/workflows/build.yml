@@ -244,6 +244,10 @@ jobs:
             echo '```'
             grep -E '^e: |What went wrong|Execution failed|Error:' -A4 build.log | head -80 || true
             echo '```'
+            echo "### Full AAR metadata details"
+            echo '```'
+            grep -A200 'issues were found when checking AAR metadata' build.log | grep -B1 -A200 -m1 'issues were found' | head -250 || true
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           grep -E '^e: ' build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done || true
 
