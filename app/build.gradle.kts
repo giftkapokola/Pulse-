@@ -11,12 +11,16 @@ kotlin {
 
 android {
     namespace = "com.pulse.music"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.pulse.music"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         // every GitHub build gets a higher number, so a new APK installs over the old one
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
