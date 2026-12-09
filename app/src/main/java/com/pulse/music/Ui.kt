@@ -1546,6 +1546,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     var showEq by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var coverOnly by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val quoteCtx = LocalContext.current
     var quoteLine by remember { mutableStateOf("") }
@@ -1586,7 +1587,8 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
     val item = vm.current
     val lyricsUi = rememberLyricsUi(vm)
     // lyrics are always on: they fill the player whenever the song has some; with none, the cover shows instead
-    val lyricsOn = lyricsUi.loading || (lyricsUi.result?.let { it.synced.isNotEmpty() || it.plain.isNotBlank() } == true)
+    val hasLyrics = lyricsUi.loading || (lyricsUi.result?.let { it.synced.isNotEmpty() || it.plain.isNotBlank() } == true)
+    val lyricsOn = hasLyrics && !coverOnly
     val dim by animateFloatAsState(if (lyricsOn) 0.78f else 0f, label = "lyricsDim")
     val lyricBlur by androidx.compose.animation.core.animateDpAsState(if (lyricsOn) 28.dp else 0.dp, label = "lyricsBlur")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
@@ -1705,7 +1707,11 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    // lyrics stay on by default; this switches to the cover and back
+                    IconButton(onClick = { coverOnly = !coverOnly }) {
+                        Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = if (lyricsOn) PulsePink else Color.White.copy(alpha = .85f))
+                    }
                     IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
                 }
                 Spacer(Modifier.height(6.dp))
