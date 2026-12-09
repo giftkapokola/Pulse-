@@ -754,13 +754,13 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
-                        stringResource(R.string.lyric_badge), fontSize = 8.sp, color = PulsePink, maxLines = 1,
-                        modifier = Modifier.border(0.8.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp)
+                        stringResource(R.string.lyric_badge), fontSize = 8.sp, lineHeight = 10.sp, color = PulsePink, maxLines = 1,
+                        modifier = Modifier.border(0.8.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, letterSpacing = (-0.1).sp,
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, lineHeight = 14.sp, letterSpacing = (-0.1).sp,
                     color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1656,7 +1656,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                             }
                         }
                     } else {
-                        LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 22.sp, bottomPad = 80.dp, lead = 2)
+                        LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 18.sp, bottomPad = 80.dp, lead = 2)
                     }
                 }
                 AnimatedVisibility(visible = controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
