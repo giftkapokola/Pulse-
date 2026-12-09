@@ -500,7 +500,7 @@ fun Shell(vm: PlayerVM) {
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    stringResource(R.string.songs_count, visibleSongs.size) + " \u00B7 " + stringResource(sortLabelRes(sortBy)),
+                                    stringResource(R.string.songs_count, visibleSongs.size),
                                     fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(2f, fill = false), color = Color.White.copy(alpha = 0.6f)
                                 )
@@ -754,8 +754,8 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
-                        stringResource(R.string.lyric_badge), fontSize = 10.sp, color = PulsePink, maxLines = 1,
-                        modifier = Modifier.border(1.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp)
+                        stringResource(R.string.lyric_badge), fontSize = 9.sp, color = PulsePink, maxLines = 1,
+                        modifier = Modifier.border(0.8.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                 }
@@ -1497,34 +1497,38 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
     val item = vm.current ?: return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(CircleShape).background(Color(0xFF222222)).clickable(onClick = onOpen)
-            .padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+            .clip(CircleShape).background(Color(0xFF1E1E1E)).clickable(onClick = onOpen)
+            .padding(start = 5.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Spinning vinyl disc, matching the reference mini-player.
+        // Vinyl record: black disc with grooves, the cover as its label and a spindle hole; it turns while playing.
         val spin = rememberInfiniteTransition(label = "disc")
-        val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "a")
-        Box(Modifier.size(46.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF111111)), contentAlignment = Alignment.Center) {
-            Art(item.mediaMetadata.artworkUri, Modifier.size(34.dp), 17.dp)
-            Box(Modifier.size(10.dp).clip(CircleShape).background(Color.Black))
+        val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "a")
+        Box(
+            Modifier.size(48.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF0B0B0B))
+                .vinylGrooves(),
+            contentAlignment = Alignment.Center
+        ) {
+            Art(item.mediaMetadata.artworkUri, Modifier.size(24.dp), 12.dp)
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
         }
         Spacer(Modifier.width(12.dp))
         Text(
             item.titleText + " - " + item.artistText,
             modifier = Modifier.weight(1f).basicMarquee(), maxLines = 1,
-            fontSize = 15.sp, color = Color.White
+            fontSize = 14.sp, color = Color.White
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(36.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
+            Modifier.size(32.dp).border(1.5.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(26.dp)
+                if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp)
             )
         }
-        IconButton(onClick = onQueue) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White, modifier = Modifier.size(28.dp)) }
+        IconButton(onClick = onQueue) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White, modifier = Modifier.size(24.dp)) }
     }
 }
 

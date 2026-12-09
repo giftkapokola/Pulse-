@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,6 +79,17 @@ import kotlinx.coroutines.withContext
 
 /** Pager page index -> tab id. Ids: 0 For you, 1 Songs, 2 Albums, 3 Artists, 4 Playlists, 5 Folders, 6 Genres, 7 QuotesNova, 8 Cloud, 9 Videos. */
 val TAB_ORDER = listOf(0, 1, 4, 9, 2, 3, 5, 6, 7, 8)
+
+/** Fine concentric rings on a record. */
+fun Modifier.vinylGrooves(): Modifier = this.drawBehind {
+    val r = size.minDimension / 2f
+    for (k in 0..4) {
+        drawCircle(
+            Color.White.copy(alpha = 0.07f), radius = r * (0.55f + k * 0.09f), center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f)
+        )
+    }
+}
 
 // ---- compact rows ---------------------------------------------------------------------------------------
 
