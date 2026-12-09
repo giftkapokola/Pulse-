@@ -747,10 +747,10 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
         Spacer(Modifier.width(if (compact) 12.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 14.sp else 15.sp, letterSpacing = (-0.2).sp,
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 14.sp else 15.sp, lineHeight = if (compact) 17.sp else 19.sp, letterSpacing = (-0.2).sp,
                 color = if (current) PulsePink else Color.White
             )
-            Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
+            Spacer(Modifier.height(if (compact) 0.dp else 1.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
@@ -760,7 +760,7 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, lineHeight = 14.sp, letterSpacing = (-0.1).sp,
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, lineHeight = 13.sp, letterSpacing = (-0.1).sp,
                     color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
