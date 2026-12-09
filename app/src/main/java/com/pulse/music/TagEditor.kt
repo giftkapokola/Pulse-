@@ -41,8 +41,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -313,7 +311,7 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
 
     ModalBottomSheet(
         onDismissRequest = { if (!busy) close() },
-        sheetState = rememberBottomSheetState(SheetValue.Hidden),
+        sheetState = rememberExpandedSheetState(),
         containerColor = AppCardAlt,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
