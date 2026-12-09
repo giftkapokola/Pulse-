@@ -1585,13 +1585,10 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
 
     val item = vm.current
     val lyricsUi = rememberLyricsUi(vm)
-    val pagerState = rememberPagerState(pageCount = { 2 })
-    var showLyricsHint by remember { mutableStateOf(!Onboarding.lyricsHintShown(quoteCtx)) }
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage == 1 && showLyricsHint) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
-    }
-    val dim by animateFloatAsState(if (pagerState.currentPage == 1) 0.78f else 0f, label = "lyricsDim")
-    val lyricBlur by androidx.compose.animation.core.animateDpAsState(if (pagerState.currentPage == 1) 28.dp else 0.dp, label = "lyricsBlur")
+    // lyrics are always on: they fill the player whenever the song has some; with none, the cover shows instead
+    val lyricsOn = lyricsUi.loading || (lyricsUi.result?.let { it.synced.isNotEmpty() || it.plain.isNotBlank() } == true)
+    val dim by animateFloatAsState(if (lyricsOn) 0.78f else 0f, label = "lyricsDim")
+    val lyricBlur by androidx.compose.animation.core.animateDpAsState(if (lyricsOn) 28.dp else 0.dp, label = "lyricsBlur")
     val sleepEnd = vm.extras.getLong("sleep_end", 0L)
     val sleepLeft = if (sleepEnd > now) sleepEnd - now else 0L
     PersonalizeState.ensure(quoteCtx)
@@ -1645,24 +1642,13 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         Icon(Icons.Filled.VisibilityOff, stringResource(R.string.hide_controls), tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(24.dp))
                     }
                 }
-                // page 1: the cover. page 2: the lyrics on their own darkened screen (swipe left, or tap the lyrics button)
-                HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
-                    if (page == 0) {
-                        Box(Modifier.fillMaxSize()) {
-                            if (pStyle != "cover") {
-                                PlayerArtwork(pStyle, bigArt, vm.isPlaying, vm.coverColor,
-                                    Modifier.align(Alignment.Center).fillMaxWidth(0.86f))
-                            }
-                            // lyrics show on the cover only in hands-free mode, when the controls are hidden on purpose
-                            if (controlsHidden) {
-                                LyricsPreview(vm, lyricsUi, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp))
-                            }
-                            if (showLyricsHint && item != null && !controlsHidden) {
-                                SwipeLyricsHint(Modifier.align(Alignment.Center)) { showLyricsHint = false; Onboarding.setLyricsHintShown(quoteCtx) }
-                            }
-                        }
-                    } else {
+                // lyrics are always shown on a darkened, blurred cover; songs without lyrics show the cover instead
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    if (lyricsOn) {
                         LyricsBody(vm, lyricsUi, Modifier.fillMaxSize(), fontSize = 24.sp, bottomPad = 40.dp, lead = 2)
+                    } else if (pStyle != "cover") {
+                        PlayerArtwork(pStyle, bigArt, vm.isPlaying, vm.coverColor,
+                            Modifier.align(Alignment.Center).fillMaxWidth(0.86f))
                     }
                 }
                 AnimatedVisibility(visible = controlsHidden, enter = fadeIn(androidx.compose.animation.core.tween(180)), exit = fadeOut(androidx.compose.animation.core.tween(120))) {
@@ -1719,11 +1705,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                // bottom row, like Apple Music: lyrics on the left, queue on the right
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { scope.launch { pagerState.animateScrollToPage(if (pagerState.currentPage == 1) 0 else 1) } }) {
-                        Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = if (pagerState.currentPage == 1) PulsePink else Color.White.copy(alpha = .85f))
-                    }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
                 }
                 Spacer(Modifier.height(6.dp))
