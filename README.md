@@ -1,6 +1,7 @@
 # Pulse Music
 
-An offline music player for Android. It plays the songs already on the phone (no internet, no account).
+An offline-first music player for Android. It plays the songs already on the phone, with no internet or account needed. Online features
+(Google sign-in, Google Drive, and Fix songs / cover lookups) are optional.
 
 - Songs, Albums, Artists, Playlists, search
 - Play, pause, previous, next, seek bar, shuffle, repeat (off / all / one)
@@ -8,12 +9,33 @@ An offline music player for Android. It plays the songs already on the phone (no
 - Queue (jump, remove, play next, add to queue), kept on the phone with the last position
 - Sleep timer (15 to 90 minutes) and a 5-band style equalizer with presets (uses the phone's own equalizer, if it has one)
 - Playlists are saved on the phone
+- Also: favorites, lyrics and synchronized lyrics, A-B repeat, folder browsing, Google Drive integration
 
 ## Look
 - Gradient header (Songs / Albums / Artists / Playlists), floating mini player with a spinning vinyl, and a **Me** screen
   (profile icon, top right): playing time, Style Center (5 header colours), scan songs, equalizer, sleep timer, app settings, about.
 - Font: **Inter** (bundled, open-source). It is the closest free font to the one ChatGPT uses (Sohne is a paid font and cannot be put in an app).
   Files are in `app/src/main/res/font`; the font is set in `Theme.kt`.
+
+## Tech stack and requirements
+| Item | Version |
+|---|---|
+| Android Gradle Plugin | 9.1.0 (built-in Kotlin; no separate `kotlin-android` plugin) |
+| Gradle | 9.3.1 (minimum required by AGP 9.1.0) |
+| Kotlin / Compose compiler plugin | 2.2.10 |
+| JDK | 17 |
+| `compileSdk` / `targetSdk` / `minSdk` | 37 / 37 / 26 (Android 8.0 or newer) |
+| Compose BOM (UI, Material 3 1.5.0) | 2026.12.00 |
+| Media3 (exoplayer, session, common, ui, all the same version) | 1.11.1 |
+| AndroidX Core / Activity Compose / Lifecycle | 1.19.1 / 1.13.0 / 2.11.1 |
+| Coil (images) | 3.3.0 (`coil-compose` + `coil-network-okhttp`) |
+
+Notes:
+- Coil 3 uses the `coil3.*` packages (for example `coil3.compose.AsyncImage`). Loading images from http/https needs the
+  `coil-network-okhttp` dependency, which is already included.
+- The Material 3 / Compose / Core versions above require `compileSdk` 37 and AGP 9.1.0 or newer. Do not lower them to make a build pass.
+- Keep every `androidx.media3` module on the same version.
+- Building locally needs Android Studio with a version that supports AGP 9.1.0, the Android 37 SDK and JDK 17.
 
 ## Build and release (GitHub)
 1. Create a **private** GitHub repository and upload everything in this folder (keep `.github/workflows`).
@@ -26,7 +48,7 @@ An offline music player for Android. It plays the songs already on the phone (no
       for people who installed it, and Google Play will not accept updates.** Never share it or commit it.
 3. Actions tab -> **Build Release APK** -> Run workflow (it also runs on every push to `main`). It publishes a GitHub Release
    with `PulseMusic.apk` (install on phones) and `PulseMusic.aab` (for Google Play).
-   Without the secrets it still builds, but with a throwaway key and marks the release as a pre-release; that APK cannot update an earlier install.
+   The workflow uses JDK 17 and Gradle 9.3.1 (see the `Tech stack` table). Without the secrets it still builds, but with a throwaway key and marks the release as a pre-release; that APK cannot update an earlier install.
 
 Each build uses the run number as `versionCode`, so newer builds always count as updates.
 
