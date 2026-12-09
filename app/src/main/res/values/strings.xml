@@ -4,7 +4,7 @@
     <string name="tab_songs">Songs</string>
     <string name="tab_albums">Albums</string>
     <string name="tab_artists">Artists</string>
-    <string name="tab_playlists">Playlists</string>
+    <string name="tab_playlists">Playlist</string>
     <string name="search_hint">Search songs, artists, albums...</string>
     <string name="search">Search</string>
     <string name="songs_count">%d Songs</string>
