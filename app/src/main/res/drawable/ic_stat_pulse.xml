@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome silhouette of the Pulse "P" logo for notification small icons.
+     Android tints every opaque pixel, so keep this single-colour with a transparent background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group
+        android:translateX="-18"
+        android:translateY="-18">
+        <path
+            android:pathData="M44.88,27.6 L44.88,80.4"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6.72"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M44.88,27.6 A18.24,18.24 0 0 1 44.88,64.08"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6.72"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M44.88,36.24 A9.6,9.6 0 0 1 44.88,55.44"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6.72"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
