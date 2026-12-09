@@ -17,7 +17,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.foundation.layout.fillMaxSize
@@ -423,7 +423,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, o
 
             Spacer(Modifier.height(14.dp))
             AccGroupCard {
-                AccActionRow(Icons.Outlined.Logout, stringResource(R.string.t_sign_out)) { confirmOut = true }
+                AccActionRow(Icons.AutoMirrored.Outlined.Logout, stringResource(R.string.t_sign_out)) { confirmOut = true }
                 if (cloud) AccActionRow(Icons.Outlined.DeleteOutline, "Delete my account", danger = true) { confirmDelete = true }
             }
         }

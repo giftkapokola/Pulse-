@@ -41,7 +41,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -130,7 +130,7 @@ internal fun SettingsHubPage(vm: PlayerVM, cat: Int, onCat: (Int) -> Unit, onOpe
         SetItem(0, stringResource(R.string.equalizer), "Customize your sound experience.", Icons.Outlined.Tune) { onOpen(2) },
         SetItem(0, "Audio Output", "Headphones and Bluetooth behaviour.", Icons.Outlined.Headphones) { onOpen(24) },
         SetItem(0, "Playback Behaviour", "Control how songs are played.", Icons.Filled.PlayCircle) { onOpen(25) },
-        SetItem(0, "Crossfade & Gapless", "Configure transitions between songs.", Icons.Outlined.QueueMusic) { onOpen(26) },
+        SetItem(0, "Crossfade & Gapless", "Configure transitions between songs.", Icons.AutoMirrored.Outlined.QueueMusic) { onOpen(26) },
         SetItem(0, stringResource(R.string.sleep_timer), "Stop the music after a set time.", Icons.Outlined.Bedtime) { onOpen(5) },
 
         SetItem(1, stringResource(R.string.scan_songs), "Find newly added songs.", Icons.Outlined.Sync) { onOpen(7) },

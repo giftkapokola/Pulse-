@@ -1,6 +1,6 @@
 package com.pulse.music
 
-import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.filled.MyLocation
@@ -148,7 +148,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
@@ -629,7 +629,7 @@ fun SelectionBar(vm: PlayerVM, visible: List<Song>) {
         Text("${SelectionHost.ids.size} selected", Modifier.weight(1f), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         IconButton(onClick = { SelectionHost.ids = visible.map { it.id }.toSet() }) { Icon(Icons.Filled.SelectAll, "Select all", tint = Color.White) }
         IconButton(onClick = { vm.playSelected() }) { Icon(Icons.Filled.PlayArrow, "Play selected", tint = Color.White) }
-        IconButton(onClick = { vm.queueSelected() }) { Icon(Icons.Filled.QueueMusic, "Add to queue", tint = Color.White) }
+        IconButton(onClick = { vm.queueSelected() }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Add to queue", tint = Color.White) }
         IconButton(onClick = { confirm = true }) { Icon(Icons.Filled.Delete, "Delete selected", tint = Color.White) }
     }
     if (confirm) {
@@ -709,7 +709,7 @@ private fun SongDetailsDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
 
 private fun menuIcon(index: Int) = when (index) {
     0 -> Icons.Filled.SkipNext
-    1 -> Icons.Filled.QueueMusic
+    1 -> Icons.AutoMirrored.Filled.QueueMusic
     2 -> Icons.Filled.Add
     3 -> Icons.Filled.Edit
     4 -> Icons.Filled.Favorite
@@ -1532,7 +1532,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
                 if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp)
             )
         }
-        IconButton(onClick = onQueue) { Icon(Icons.Outlined.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(24.dp)) }
+        IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(24.dp)) }
     }
 }
 
@@ -1712,7 +1712,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                     IconButton(onClick = { coverOnly = !coverOnly }) {
                         Icon(Icons.Filled.Lyrics, stringResource(R.string.lyrics), tint = if (lyricsOn) PulsePink else Color.White.copy(alpha = .85f))
                     }
-                    IconButton(onClick = { showQueue = true }) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
+                    IconButton(onClick = { showQueue = true }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue", tint = Color.White.copy(alpha = .85f)) }
                 }
                 Spacer(Modifier.height(6.dp))
                 }

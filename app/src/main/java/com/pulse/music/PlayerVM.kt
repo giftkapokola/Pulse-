@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -39,6 +38,21 @@ class PlayStats(ctx: android.content.Context) {
     } catch (t: Throwable) { emptyMap() }
 
     fun save(m: Map<String, Int>) { sp.edit().putString("all", JSONObject(m as Map<*, *>).toString()).apply() }
+}
+
+/** Builds the command Bundle with the platform Bundle API (replaces the deprecated androidx bundleOf). */
+private fun cmdBundle(vararg pairs: Pair<String, Any?>): Bundle {
+    val b = Bundle()
+    for ((k, v) in pairs) when (v) {
+        is String -> b.putString(k, v)
+        is Boolean -> b.putBoolean(k, v)
+        is Int -> b.putInt(k, v)
+        is Long -> b.putLong(k, v)
+        is Float -> b.putFloat(k, v)
+        is FloatArray -> b.putFloatArray(k, v)
+        else -> throw IllegalArgumentException("Unsupported Bundle value for key $k")
+    }
+    return b
 }
 
 class PlayerVM(app: Application) : AndroidViewModel(app) {
@@ -222,12 +236,12 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     val proPre: Float get() = extras.getFloat("pro_pre", 0f)
     val proAuto: Boolean get() = extras.getBoolean("pro_auto", true)
     val proHeadroom: Float get() = extras.getFloat("pro_headroom", 0f)
-    fun setProOn(on: Boolean) = command(PlaybackService.CMD_PRO, bundleOf("op" to "on", "on" to on))
-    fun setProBand(band: Int, db: Float) = command(PlaybackService.CMD_PRO, bundleOf("op" to "band", "band" to band, "gain" to db))
+    fun setProOn(on: Boolean) = command(PlaybackService.CMD_PRO, cmdBundle("op" to "on", "on" to on))
+    fun setProBand(band: Int, db: Float) = command(PlaybackService.CMD_PRO, cmdBundle("op" to "band", "band" to band, "gain" to db))
     fun setProAll(gains: FloatArray, pre: Float? = null) =
-        command(PlaybackService.CMD_PRO, bundleOf("op" to "all", "gains" to gains, "pre" to (pre ?: proPre)))
-    fun setProPre(db: Float) = command(PlaybackService.CMD_PRO, bundleOf("op" to "pre", "pre" to db))
-    fun setProAuto(on: Boolean) = command(PlaybackService.CMD_PRO, bundleOf("op" to "auto", "on" to on))
+        command(PlaybackService.CMD_PRO, cmdBundle("op" to "all", "gains" to gains, "pre" to (pre ?: proPre)))
+    fun setProPre(db: Float) = command(PlaybackService.CMD_PRO, cmdBundle("op" to "pre", "pre" to db))
+    fun setProAuto(on: Boolean) = command(PlaybackService.CMD_PRO, cmdBundle("op" to "auto", "on" to on))
 
     var proPresets by mutableStateOf(loadProPresets()); private set
 
@@ -592,23 +606,23 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     // A-B loop (-1 = not set)
     val abA: Long get() = extras.getLong("ab_a", -1L)
     val abB: Long get() = extras.getLong("ab_b", -1L)
-    fun setAb(a: Long, b: Long) = command(PlaybackService.CMD_AB, bundleOf("a" to a, "b" to b))
+    fun setAb(a: Long, b: Long) = command(PlaybackService.CMD_AB, cmdBundle("a" to a, "b" to b))
     fun clearAb() = setAb(-1L, -1L)
 
-    fun setSleep(minutes: Int) = command(PlaybackService.CMD_SLEEP, bundleOf("minutes" to minutes))
+    fun setSleep(minutes: Int) = command(PlaybackService.CMD_SLEEP, cmdBundle("minutes" to minutes))
     fun setSleepEndOfSong() = setSleep(-1)
     val speed: Float get() = extras.getFloat("speed", 1f)
-    fun setSpeed(v: Float) = command(PlaybackService.CMD_SPEED, bundleOf("speed" to v))
+    fun setSpeed(v: Float) = command(PlaybackService.CMD_SPEED, cmdBundle("speed" to v))
     fun cycleSpeed() {
         val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
         val i = steps.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }
         setSpeed(steps[(i + 1) % steps.size])
     }
     fun sleepActive(now: Long = System.currentTimeMillis()) = extras.getLong("sleep_end", 0L) > now || extras.getBoolean("sleep_song", false)
-    fun setEqOn(on: Boolean) = command(PlaybackService.CMD_EQ_ON, bundleOf("on" to on))
-    fun setEqBand(band: Int, level: Int) = command(PlaybackService.CMD_EQ_BAND, bundleOf("band" to band, "level" to level))
-    fun setEqPreset(preset: Int) = command(PlaybackService.CMD_EQ_PRESET, bundleOf("preset" to preset))
-    fun setFx(key: String, value: Int) = command(PlaybackService.CMD_FX, bundleOf("key" to key, "value" to value))
+    fun setEqOn(on: Boolean) = command(PlaybackService.CMD_EQ_ON, cmdBundle("on" to on))
+    fun setEqBand(band: Int, level: Int) = command(PlaybackService.CMD_EQ_BAND, cmdBundle("band" to band, "level" to level))
+    fun setEqPreset(preset: Int) = command(PlaybackService.CMD_EQ_PRESET, cmdBundle("preset" to preset))
+    fun setFx(key: String, value: Int) = command(PlaybackService.CMD_FX, cmdBundle("key" to key, "value" to value))
 
     fun applyCustomPreset(levels: List<Int>) {
         setEqOn(true)

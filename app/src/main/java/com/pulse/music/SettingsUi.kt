@@ -30,11 +30,11 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Copyright
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -162,7 +162,7 @@ internal fun SetRow(
             Text(value, fontSize = 13.sp, color = SetGrey)
             Spacer(Modifier.width(4.dp))
         }
-        if (external) Icon(Icons.Outlined.OpenInNew, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+        if (external) Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
         else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(26.dp))
     }
 }
@@ -263,7 +263,7 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
         SetDivider()
 
         SetHeader("Support")
-        SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.Outlined.HelpOutline) { onHelp(0) }
+        SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.AutoMirrored.Outlined.HelpOutline) { onHelp(0) }
         SetDivider()
 
         // footer

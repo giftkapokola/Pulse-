@@ -208,14 +208,14 @@ class PlaybackService : MediaLibraryService() {
 
     private fun layout(fav: Boolean): ImmutableList<CommandButton> {
         if (fx("lock_btn", 1) != 1) return ImmutableList.of()
-        val favBtn = CommandButton.Builder()
+        val favBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
-            .setIconResId(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav_off)
+            .setCustomIconResId(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav_off)
             .setSessionCommand(SessionCommand(CMD_FAV, Bundle.EMPTY))
             .build()
-        val repBtn = CommandButton.Builder()
+        val repBtn = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setDisplayName("Repeat")
-            .setIconResId(
+            .setCustomIconResId(
                 when (player.repeatMode) {
                     Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one
                     Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_on
@@ -282,12 +282,10 @@ class PlaybackService : MediaLibraryService() {
             ): androidx.media3.exoplayer.audio.AudioSink =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(vocalReducer))
                     .build()
         }
             .setEnableAudioFloatOutput(true)
-            .setEnableAudioTrackPlaybackParams(false)
         vocalReducer.strength = fx("vocal") / 100f
         // Google Drive songs are streamed over https; the sign-in token is added only for Google's API address.
         val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
