@@ -68,7 +68,7 @@ object QuoteReminder {
         )
         val text = "\u201C" + q.text + "\u201D"
         val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_note)
+            .setSmallIcon(R.drawable.ic_stat_pulse)
             .setContentTitle(ctx.getString(R.string.quote_of_the_day))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text + "\n\u2014 " + q.author))

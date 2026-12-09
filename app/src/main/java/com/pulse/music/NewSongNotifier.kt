@@ -195,7 +195,7 @@ object NewSongNotifier {
         )
         val single = titles.size == 1
         val b = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_note)
+            .setSmallIcon(R.drawable.ic_stat_pulse)
             .setContentTitle(if (single) ctx.getString(R.string.new_song_added) else ctx.getString(R.string.new_songs_added, titles.size))
             .setContentText(if (single) titles[0] else titles.take(3).joinToString(", "))
             .setContentIntent(open)
