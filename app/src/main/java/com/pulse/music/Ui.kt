@@ -340,7 +340,7 @@ fun Root(vm: PlayerVM) {
                 }) { Text(stringResource(R.string.open_app_settings)) }
             }
         } else {
-            CompositionLocalProvider(LocalLyricKeys provides vm.lyricKeys) { Shell(vm) }
+            CompositionLocalProvider(LocalLyricKeys provides vm.lyricKeys, LocalIsPlaying provides vm.isPlaying) { Shell(vm) }
             UpdatePrompt()
         }
     }
@@ -353,7 +353,7 @@ private data class Detail(val kind: Int, val key: String) // 0 album (key = albu
 fun Shell(vm: PlayerVM) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tabs are pages of a pager: swiping slides them, tapping a tab name animates there.
-    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 9 })
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { TAB_ORDER.size })
     val tabScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { tab = it } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -512,7 +512,7 @@ fun Shell(vm: PlayerVM) {
                     }
                     if (!vm.loaded) {
                         Text(stringResource(R.string.loading_music), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (vm.songs.isEmpty() && tab != 8) {
+                    } else if (vm.songs.isEmpty() && TAB_ORDER.getOrNull(tab) !in listOf(8, 9)) {
                         Text(
                             stringResource(R.string.no_music),
                             Modifier.padding(24.dp),
@@ -521,7 +521,8 @@ fun Shell(vm: PlayerVM) {
                     } else {
                         // swipe left / right: the pages slide with your finger
                         HorizontalPager(pagerState, Modifier.fillMaxSize()) { page ->
-                            when (page) {
+                            when (TAB_ORDER[page]) {
+                                9 -> VideosTab(vm, q)
                                 0 -> ForYouTab(vm, onAdd = { pickSong = it })
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
@@ -721,6 +722,9 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
     var open by remember { mutableStateOf(false) }
     val picked = song.id in SelectionHost.ids
     val selecting = SelectionHost.active
+    val compact = RowDensity.compact
+    val artSize = if (compact) 46.dp else 56.dp
+    val isPlaying = LocalIsPlaying.current
     Row(
         Modifier.fillMaxWidth()
             .background(if (picked) PulsePink.copy(alpha = 0.18f) else Color.Transparent)
@@ -728,17 +732,25 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                 onClick = { if (selecting) SelectionHost.toggle(song.id) else onClick() },
                 onLongClick = { SelectionHost.toggle(song.id) }
             )
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = if (compact) 3.dp else 6.dp, bottom = if (compact) 3.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Art(song.artUri, Modifier.size(56.dp))
-        Spacer(Modifier.width(14.dp))
+        Box(Modifier.size(artSize)) {
+            Art(song.artUri, Modifier.size(artSize))
+            if (current) {
+                // the song that is playing: dimmed cover with moving bars
+                Box(Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                    PlayingBars(isPlaying, Modifier.size(if (compact) 18.dp else 22.dp))
+                }
+            }
+        }
+        Spacer(Modifier.width(if (compact) 12.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 15.sp else 16.sp,
                 color = if (current) PulsePink else Color.White
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
@@ -748,7 +760,7 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 12.sp else 13.sp,
                     color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1441,7 +1453,7 @@ private fun DetailScreen(vm: PlayerVM, d: Detail, onBack: () -> Unit, onAdd: (So
 /** Big scrolling tab names in the gradient header. The open tab is white with a short underline, the others are dimmed. */
 @Composable
 private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val tabs = listOf(
+    val labels = mapOf(
         0 to stringResource(R.string.tab_for_you),
         1 to stringResource(R.string.tab_songs),
         2 to stringResource(R.string.tab_albums),
@@ -1450,8 +1462,10 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
         5 to "Folders",
         6 to "Genres",
         7 to "QuotesNova",
-        8 to "Cloud"
+        8 to "Cloud",
+        9 to "Videos"
     )
+    val tabs = TAB_ORDER.mapIndexed { page, id -> page to labels.getValue(id) }
     val list = rememberLazyListState()
     // keep the open tab in view, with the one before it peeking in from the left
     LaunchedEffect(selected) { list.animateScrollToItem((selected - 1).coerceIn(0, tabs.lastIndex)) }

@@ -79,6 +79,15 @@ fun AppearancePage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     PageFrame(vm, "Dark theme", onBack) {
         PageCard {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Compact song list", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Smaller rows so more songs fit on the screen.", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                }
+                androidx.compose.material3.Switch(checked = RowDensity.compact, onCheckedChange = { RowDensity.set(ctx, it) })
+            }
+        }
+        PageCard {
             DarkLooks.forEachIndexed { i, l ->
                 if (i > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 val on = l.id == ThemeMode.current
