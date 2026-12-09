@@ -12,6 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -284,7 +292,12 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, o
     }
 
     PageFrame(vm, "Account", onBack) {
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (p.signedIn && !editing) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { editing = true }) { Text(stringResource(R.string.t_edit_profile), color = PulsePink) }
+                }
+            }
             AccountAvatar(if (editing) p.copy(name = nameField, photo = photoField) else p, 96.dp)
             Spacer(Modifier.height(12.dp))
             if (p.signedIn && !editing) {
@@ -373,47 +386,45 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, o
                 }
             }
         } else {
-            StatsAndBadges(vm, onReplay, onStats)
-            Spacer(Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = PulsePink)
-                ) { Text(stringResource(R.string.t_edit_profile), color = Color.White) }
-                OutlinedButton(
-                    onClick = {
-                        val st = computeStats(vm)
-                        ProfileCard.share(ctx, p, AccountPlus.username, AccountPlus.bio, st, badgesFor(vm, st))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Share my profile card", color = Color.White) }
-                if (!cloud) {
-                    OutlinedButton(enabled = !busy, onClick = { google() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.t_continue_google), color = Color.White)
-                    }
-                }
-            }
-            AccountSection("Your data")
-            OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.t_backup_restore_data), color = Color.White)
-            }
-            CloudSyncCard(vm)
-            SettingsTransferCard(vm)
-            AutoBackupCard(vm)
-            AccountSection("Storage")
-            StorageCard()
-            AccountSection("Security")
-            DevicesCard(cloud) { confirmAll = true }
+            AccountStatChips(vm)
             Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { confirmOut = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.t_sign_out), color = Color.White)
+            AccountQuickActions(
+                onShare = {
+                    val st = computeStats(vm)
+                    ProfileCard.share(ctx, p, AccountPlus.username, AccountPlus.bio, st, badgesFor(vm, st))
+                },
+                onReplay = onReplay
+            )
+            if (!cloud) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(enabled = !busy, onClick = { google() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.t_continue_google), color = Color.White)
                 }
-                if (cloud) {
-                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Delete my account", color = MaterialThemeError())
-                    }
-                }
+            }
+            Spacer(Modifier.height(14.dp))
+            AccountBadges(vm)
+
+            AccountSection("Backup and sync")
+            AccGroupCard {
+                CloudSyncCard(vm)
+                AccExpandRow(
+                    Icons.Outlined.Cloud, "Auto backup",
+                    if (AccountPlus.autoOn) "On" else "Off", if (AccountPlus.autoOn) Color(0xFF5CE08A) else Color.White.copy(alpha = 0.55f)
+                ) { AutoBackupCard(vm) }
+                AccExpandRow(Icons.Outlined.FileUpload, "Export or import settings") { SettingsTransferCard(vm) }
+                AccActionRow(Icons.Outlined.Backup, stringResource(R.string.t_backup_restore_data), arrow = true, onClick = onBackup)
+            }
+
+            AccountSection("Devices and storage")
+            AccGroupCard {
+                AccExpandRow(Icons.Outlined.PhoneAndroid, "Linked devices") { DevicesCard(cloud) { confirmAll = true } }
+                AccExpandRow(Icons.Outlined.Storage, "Cache and app data") { StorageCard() }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            AccGroupCard {
+                AccActionRow(Icons.Outlined.Logout, stringResource(R.string.t_sign_out)) { confirmOut = true }
+                if (cloud) AccActionRow(Icons.Outlined.DeleteOutline, "Delete my account", danger = true) { confirmDelete = true }
             }
         }
 

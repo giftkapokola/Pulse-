@@ -221,7 +221,7 @@ internal suspend fun latestBuild(): Int? = withContext(Dispatchers.IO) {
     }
 }
 
-private fun playingTime(ms: Long): String {
+internal fun playingTime(ms: Long): String {
     val totalMin = ms / 60000
     val h = totalMin / 60
     val m = totalMin % 60
@@ -248,11 +248,12 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // lock screen, Bluetooth), 30..35 = About sub pages (see SettingsUi.kt)
     var page by rememberSaveable { mutableIntStateOf(0) }
     var from by rememberSaveable { mutableIntStateOf(0) }
+    var setCat by rememberSaveable { mutableIntStateOf(-1) }
     var helpTab by rememberSaveable { mutableIntStateOf(0) }
     var helpFromAbout by rememberSaveable { mutableStateOf(false) }
-    fun go(p: Int) { from = page; page = p; if (p == 21) { helpTab = 0; helpFromAbout = false } }
+    fun go(p: Int) { if (p == 19 && page == 0) setCat = -1; from = page; page = p; if (p == 21) { helpTab = 0; helpFromAbout = false } }
     fun back(p: Int): Int = if (p == 21 && helpFromAbout) { helpFromAbout = false; 3 } else backTarget(p, from)
-    BackHandler(enabled = page != 0) { page = back(page) }
+    BackHandler(enabled = page != 0) { if (page == 19 && setCat != -1) { setCat = -1 } else { page = back(page) } }
     when (page) {
         1 -> PlaybackSettingsPage(vm, { page = back(1) })
         2 -> EqualizerPage(vm) { page = back(2) }
@@ -272,7 +273,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         16 -> AppearancePage(vm) { page = back(16) }
         17 -> DrivePage(vm) { page = back(17) }
         18 -> AccountPage(vm, onBackup = { go(9) }, onReplay = { go(14) }, onStats = { go(10) }) { page = 0 }
-        19 -> SettingsHubPage(vm, onOpen = { go(it) }) { page = 0 }
+        19 -> SettingsHubPage(vm, setCat, { setCat = it }, onOpen = { go(it) }) { page = 0 }
         20 -> PersonalizationPage(vm) { page = back(20) }
         21 -> HelpFeedbackPage(startTab = helpTab) { page = back(21) }
         22 -> ConverterPage(vm) { page = 0 }
@@ -326,18 +327,7 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
 
-        // playing time card
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF14040F))
-                .border(1.dp, Brush.horizontalGradient(listOf(PulsePink, Color(0xFF7A3FD0))), RoundedCornerShape(16.dp))
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-        ) {
-            Text(stringResource(R.string.playing_time), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
-            Spacer(Modifier.height(4.dp))
-            Text(playingTime(vm.playedMs), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = PulsePink)
-        }
+        MeStatsCard(vm)
         Spacer(Modifier.height(12.dp))
 
         // three tiles
@@ -348,6 +338,9 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
 
+        MeQuoteCard()
+        Spacer(Modifier.height(12.dp))
+
         // one clean card. Everything else lives under Settings.
         MenuCard {
             MenuRow("Settings", Icons.Filled.Settings) { openPage(19) }
@@ -355,123 +348,6 @@ private fun MeMain(vm: PlayerVM, onBack: () -> Unit, openPage: (Int) -> Unit) {
         }
         Spacer(Modifier.height(96.dp))
         Spacer(Modifier.navigationBarsPadding())
-    }
-}
-
-/** Settings: one list in clear groups, same look as the About page. Everything the app can do is reachable from here. */
-@Composable
-private fun SettingsHubPage(vm: PlayerVM, onOpen: (Int) -> Unit, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var upd by remember { mutableIntStateOf(0) } // 0 none, 1 checking, 2 up to date, 3 new version, 4 error
-    var latestFound by remember { mutableIntStateOf(0) }
-    val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
-    AccountState.ensureLoaded(ctx.applicationContext)
-    val acct = AccountState.profile
-
-    fun checkUpdates() {
-        upd = 1
-        scope.launch {
-            val latest = latestBuild()
-            if (latest != null && latest > currentBuild(ctx)) latestFound = latest
-            upd = when {
-                latest == null -> 4
-                latest > currentBuild(ctx) -> 3
-                else -> 2
-            }
-        }
-    }
-
-    SetScaffold(
-        stringResource(R.string.t_settings), onBack,
-    ) {
-        SetHeader("Playback")
-        SetRow("Audio Quality", "Volume levelling and silence skipping.", Icons.Outlined.GraphicEq) { onOpen(23) }
-        SetRow(stringResource(R.string.equalizer), "Customize your sound experience.", Icons.Outlined.Tune) { onOpen(2) }
-        SetRow("Audio Output", "Headphones and Bluetooth behaviour.", Icons.Outlined.Headphones) { onOpen(24) }
-        SetRow("Playback Behaviour", "Control how songs are played.", Icons.Filled.PlayCircle) { onOpen(25) }
-        SetRow("Crossfade & Gapless", "Configure transitions between songs.", Icons.Outlined.QueueMusic) { onOpen(26) }
-        SetRow(stringResource(R.string.sleep_timer), "Stop the music after a set time.", Icons.Outlined.Bedtime) { onOpen(5) }
-        SetDivider()
-
-        SetHeader("Music Library")
-        SetRow(stringResource(R.string.scan_songs), "Find newly added songs.", Icons.Outlined.Sync) { onOpen(7) }
-        SetRow("Hide Short Songs", "Skip very short audio files.", Icons.Outlined.VisibilityOff) { onOpen(8) }
-        SetRow(stringResource(R.string.fix_songs), "Correct titles, artists and covers.", Icons.Outlined.Build) { FixSongsHost.open = true }
-        SetRow("Audio Converter", "Save the sound of a video as audio.", Icons.Outlined.SwapHoriz) { onOpen(22) }
-        LyricsDownloadRow(vm)
-        SetDivider()
-
-        SetHeader("Appearance")
-        SetRow("Theme", "Choose your preferred appearance.", Icons.Outlined.Palette, value = ThemeMode.look.label) { onOpen(16) }
-        SetRow("Personalization", "Player style, widget and app icon.", Icons.Outlined.Dashboard) { onOpen(20) }
-        SetRow(stringResource(R.string.style_center), "Choose your header colours.", Icons.Outlined.Checkroom) { onOpen(6) }
-        SetRow("Font", "Choose the app font and text size.", Icons.Outlined.TextFields) { onOpen(15) }
-        SetRow(stringResource(R.string.language), "Choose the app language.", Icons.Outlined.Language) { onOpen(4) }
-        SetDivider()
-
-        SetHeader("Notifications & Controls")
-        SetRow("Notifications", "Manage music notifications.", Icons.Outlined.Notifications) { onOpen(27) }
-        SetRow("Lock Screen Controls", "Control music from your lock screen.", Icons.Outlined.Lock) { onOpen(28) }
-        SetRow("Bluetooth Controls", "Manage supported Bluetooth controls.", Icons.Outlined.Bluetooth) { onOpen(29) }
-        SetDivider()
-
-        SetHeader("Storage & Data")
-        SetRow("Backup and Restore", "Save and bring back your playlists and settings.", Icons.Outlined.Backup) { onOpen(9) }
-        SetRow("Google Drive (optional)", "Back up to your own Google Drive.", Icons.Outlined.Cloud) { onOpen(17) }
-        SetRow(stringResource(R.string.app_settings), "Permissions, storage and battery in Android.", Icons.Outlined.Storage) {
-            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-        }
-        SetDivider()
-
-        SetHeader("Insights")
-        SetRow("Pulse Replay", "Replay your listening highlights.", Icons.Outlined.Replay) { onOpen(14) }
-        SetRow("Listening Stats", "See how much you listen.", Icons.Outlined.BarChart) { onOpen(10) }
-        SetDivider()
-
-        SetHeader("Account & More")
-        SetRow("Account", if (acct.signedIn) acct.name else "Add your name and photo.", Icons.Outlined.AccountCircle) { onOpen(18) }
-        SetRow("Daily Quote and Widget", "Quotes on your home screen.", Icons.Outlined.FormatQuote) { onOpen(11) }
-        SetRow("QuotesNova Website", "Explore quotes, books and community.", Icons.Outlined.Public) { onOpen(12) }
-        SetRow("Check for Updates", "See if a newer version is available.", Icons.Outlined.SystemUpdate) { checkUpdates() }
-        SetDivider()
-
-        SetHeader("About & Support")
-        SetRow("About Pulse", "Application information and legal pages.", Icons.Outlined.Info) { onOpen(3) }
-        SetRow("Share Pulse", "Tell a friend about Pulse Music.", Icons.Outlined.Share) { shareApp(ctx) }
-        SetRow("Follow Us", "Our music and social pages.", Icons.Outlined.FavoriteBorder) { onOpen(13) }
-        SetRow("Privacy Policy", "How we handle your information.", Icons.Outlined.VerifiedUser) { openUrl(ctx, PULSE_PRIVACY_URL) }
-        SetRow("Terms & Conditions", "Terms governing application usage.", Icons.Outlined.Description) { openUrl(ctx, PULSE_TERMS_URL) }
-        SetRow("Help & Feedback", "Get assistance or send feedback.", Icons.Outlined.ChatBubbleOutline) { onOpen(21) }
-        SetDivider()
-
-        Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Pulse Music \u00B7 Version $version", fontSize = 15.sp, color = Color.White.copy(alpha = 0.5f))
-            Spacer(Modifier.height(4.dp))
-            Text("Your Music. Your Experience.", fontSize = 15.sp, color = Color.White.copy(alpha = 0.5f))
-        }
-    }
-    if (upd == 3) UpdateDialog(latestFound, onClose = { upd = 0 })
-    else if (upd != 0) {
-        AlertDialog(
-            onDismissRequest = { upd = 0 },
-            title = { Text(stringResource(R.string.t_updates)) },
-            text = {
-                Text(
-                    when (upd) {
-                        1 -> "Checking..."
-                        2 -> "You have the latest version."
-                        3 -> "A new version of Pulse Music is available."
-                        else -> "Could not check. Check your internet connection."
-                    }
-                )
-            },
-            confirmButton = {
-                if (upd == 3) TextButton(onClick = { openUrl(ctx, APP_SHARE_URL); upd = 0 }) { Text(stringResource(R.string.t_download)) }
-                else TextButton(onClick = { upd = 0 }) { Text(stringResource(R.string.t_ok)) }
-            },
-            dismissButton = { if (upd == 3) TextButton(onClick = { upd = 0 }) { Text(stringResource(R.string.t_later)) } }
-        )
     }
 }
 
@@ -514,7 +390,7 @@ private fun PlainRow(label: String, onClick: () -> Unit) {
 
 /** Switch for downloading the lyrics of the whole library in the background. */
 @Composable
-private fun LyricsDownloadRow(vm: PlayerVM) {
+internal fun LyricsDownloadRow(vm: PlayerVM) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(AutoLyrics.enabled(ctx)) }
     SetSwitchRow(

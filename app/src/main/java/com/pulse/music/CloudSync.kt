@@ -4,7 +4,14 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.provider.OpenableColumns
 import android.util.Base64
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -156,20 +163,56 @@ fun CloudSyncCard(vm: PlayerVM) {
     val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf(CloudSync.enabled(ctx)) }
     var mobile by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row {
-            Text("Sync my library", Modifier.weight(1f), color = Color.White)
-            Switch(on, { on = it; CloudSync.setEnabled(ctx, it); if (it) scope.launch { CloudSync.sync(ctx, vm) } })
+    var songs by remember { mutableStateOf(false) }
+    val grey = Color.White.copy(alpha = 0.55f)
+    Column(Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Outlined.Sync, null,
+                tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(20.dp)
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Sync across phones", color = Color.White, fontSize = 15.sp)
+                val status = CloudSync.status.ifEmpty { if (on) "On" else "Off" }
+                Text(status, color = if (on && status.startsWith("Synced")) Color(0xFF5CE08A) else grey, fontSize = 12.sp)
+            }
+            Switch(
+                on, { on = it; CloudSync.setEnabled(ctx, it); if (it) scope.launch { CloudSync.sync(ctx, vm) } },
+                colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
+            )
         }
-        Text(CloudSync.status, color = Color.Gray)
-        if (on) OutlinedButton(onClick = { scope.launch { CloudSync.sync(ctx, vm) } }) { Text("Sync now") }
-        if (on && CloudSync.otherAccount)
-            OutlinedButton(onClick = { scope.launch { CloudSync.sync(ctx, vm, true) } }) { Text("Merge into this account anyway") }
-        Row {
-            Text("Allow mobile data for song backup", Modifier.weight(1f), color = Color.White)
-            Switch(mobile, { mobile = it })
+        if (on) androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 6.dp)) {
+            TextButton(onClick = { scope.launch { CloudSync.sync(ctx, vm) } }) { Text("Sync now", color = PulsePink) }
+            if (CloudSync.otherAccount)
+                TextButton(onClick = { scope.launch { CloudSync.sync(ctx, vm, true) } }) { Text("Merge into this account anyway", color = PulsePink) }
         }
-        OutlinedButton(onClick = { CloudSync.backUpSongs(ctx, vm.songs, mobile) }) { Text("Back up songs to Drive") }
-        Text(CloudSync.backupStatus, color = Color.Gray)
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().clickable { songs = !songs }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Outlined.CloudUpload, null,
+                tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(20.dp)
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+            Text("Back up songs to Drive", Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
+            androidx.compose.material3.Icon(
+                if (songs) androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown
+                else androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp)
+            )
+        }
+        if (songs) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Allow mobile data for song backup", Modifier.weight(1f), color = Color.White, fontSize = 14.sp)
+                Switch(mobile, { mobile = it }, colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White))
+            }
+            OutlinedButton(onClick = { CloudSync.backUpSongs(ctx, vm.songs, mobile) }) { Text("Back up songs to Drive") }
+            Text(CloudSync.backupStatus, color = grey, fontSize = 12.sp)
+        }
     }
 }
