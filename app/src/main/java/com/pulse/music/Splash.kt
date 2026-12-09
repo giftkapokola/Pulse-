@@ -3,6 +3,7 @@ package com.pulse.music
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -23,42 +24,46 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private val LogoTop = Color(0xFFC48CFF)
-private val LogoBottom = Color(0xFFA452F6)
-private val SplashBg = Color(0xFF121212)
+private val Ember = Color(0xFFFF6A4D)
+private val Magenta = Color(0xFFD81E7C)
+private val SplashBg = Color(0xFF0B0B10)
 
-// (x0, x1, y0, y1) on a 720 x 720 canvas
-private val LogoBars = listOf(
-    floatArrayOf(149f, 192f, 306f, 413f),
-    floatArrayOf(225f, 268f, 252f, 467f),
-    floatArrayOf(301f, 344f, 211f, 555f),
-    floatArrayOf(376f, 419f, 164f, 508f),
-    floatArrayOf(452f, 495f, 241f, 478f),
-    floatArrayOf(528f, 571f, 328f, 392f)
-)
-
-/** The Pulse logo: six rounded purple bars. [progress] 0..1 grows the bars from the centre line. */
+/**
+ * The Pulse logo: a gradient tile with a "P" whose bowl is two sound-wave arcs.
+ * [progress] 0..1 draws it in: the stem grows from its centre, then the arcs sweep out.
+ */
 @Composable
 fun PulseLogo(modifier: Modifier = Modifier, progress: Float = 1f) {
     Canvas(modifier) {
-        val k = size.minDimension / 720f
-        val brush = Brush.verticalGradient(
-            colors = listOf(LogoTop, LogoBottom),
-            startY = 164f * k,
-            endY = 555f * k
+        val k = size.minDimension / 200f
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Ember, Magenta), start = Offset.Zero, end = Offset(size.width, size.height)),
+            cornerRadius = CornerRadius(46f * k, 46f * k)
         )
-        LogoBars.forEach { b ->
-            val cy = (b[2] + b[3]) / 2f
-            val h = (b[3] - b[2]) * progress
-            val w = b[1] - b[0]
-            drawRoundRect(
-                brush = brush,
-                topLeft = Offset(b[0] * k, (cy - h / 2f) * k),
-                size = Size(w * k, h * k),
-                cornerRadius = CornerRadius(w / 2f * k, w / 2f * k)
+        val sw = 14f * k
+        val stemP = (progress / 0.5f).coerceIn(0f, 1f)
+        val arcP = ((progress - 0.4f) / 0.6f).coerceIn(0f, 1f)
+        val x = 84f * k
+        drawLine(
+            Color.White,
+            Offset(x, (101f - 55f * stemP) * k),
+            Offset(x, (101f + 55f * stemP) * k),
+            strokeWidth = sw, cap = StrokeCap.Round
+        )
+        // (radius, alpha) of the two arcs, both centred at (84, 84)
+        listOf(38f to 0.55f, 20f to 1f).forEach { (r, a) ->
+            drawArc(
+                color = Color.White.copy(alpha = a),
+                startAngle = -90f, sweepAngle = 180f * arcP, useCenter = false,
+                topLeft = Offset((84f - r) * k, (84f - r) * k),
+                size = Size(2f * r * k, 2f * r * k),
+                style = Stroke(width = sw, cap = StrokeCap.Round)
             )
         }
     }
@@ -69,16 +74,32 @@ fun PulseLogo(modifier: Modifier = Modifier, progress: Float = 1f) {
 fun SplashOverlay(content: @Composable () -> Unit) {
     var show by remember { mutableStateOf(true) }
     val grow = remember { Animatable(0f) }
+    val ripple = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
+        launch { ripple.animateTo(1f, tween(1100, easing = LinearOutSlowInEasing)) }
         grow.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
-        delay(350)
+        delay(450)
         show = false
     }
     Box(Modifier.fillMaxSize()) {
         content()
         AnimatedVisibility(visible = show, exit = fadeOut(tween(300))) {
             Box(Modifier.fillMaxSize().background(SplashBg), contentAlignment = Alignment.Center) {
-                PulseLogo(Modifier.size(240.dp), grow.value)
+                // pulse rings spreading out from behind the logo
+                Canvas(Modifier.fillMaxSize()) {
+                    for (i in 0..2) {
+                        val p = (ripple.value - i * 0.15f).coerceIn(0f, 1f)
+                        if (p > 0f) {
+                            drawCircle(
+                                color = Ember.copy(alpha = (1f - p) * 0.35f),
+                                radius = 70.dp.toPx() + p * size.maxDimension * 0.45f,
+                                center = center,
+                                style = Stroke(2.dp.toPx())
+                            )
+                        }
+                    }
+                }
+                PulseLogo(Modifier.size(132.dp), grow.value)
             }
         }
     }
