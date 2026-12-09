@@ -178,6 +178,21 @@ class PlaybackService : MediaLibraryService() {
     private val favListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == "favs") refreshLayout() }
     private lateinit var favPrefs: SharedPreferences
 
+    // Lock-screen lyric metadata. Android owns the lock-screen UI; we publish the current
+    // timed line as media-session subtitle/description so supported system players can show it.
+    private var activeLyricLines: List<LrcLine> = emptyList()
+    private var activeLyricOffset = 0L
+    private var activeLyricText = ""
+    private var lyricSongId: String? = null
+    private val lockLyricsRun = object : Runnable {
+        override fun run() {
+            updateLockScreenLyric()
+            if (::player.isInitialized && player.isPlaying && fx("lock_lyrics", 0) == 1) {
+                handler.postDelayed(this, 700L)
+            }
+        }
+    }
+
     /** Finds the stable song key for a media id (reads the library once, off the main thread). */
     private fun withKey(id: Long, then: (String?) -> Unit) {
         if (System.currentTimeMillis() - idKeysAt < 60_000L) idKeys[id]?.let { then(it); return }
@@ -296,6 +311,8 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateWidget()
+                handler.removeCallbacks(lockLyricsRun)
+                if (isPlaying && fx("lock_lyrics", 0) == 1) handler.post(lockLyricsRun)
                 handler.removeCallbacks(saveRun)
                 saveState()
                 if (isPlaying) {
@@ -318,6 +335,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateWidget()
+                loadLockScreenLyrics(mediaItem?.mediaId)
                 saveState()
                 // a new song ends the A-B loop (repeat-one keeps it)
                 if ((abA >= 0 || abB >= 0) && mediaItem?.mediaId != abItem) setAb(-1L, -1L)
@@ -366,6 +384,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         mediaSession = MediaLibrarySession.Builder(this, player, SessionCallback()).setSessionActivity(openApp).build()
+        loadLockScreenLyrics(player.currentMediaItem?.mediaId)
         publish()
         updateWidget()
         refreshLayout()
@@ -378,6 +397,78 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+    /** Resolve the cached, on-device LRC for the current song without blocking playback. */
+    private fun loadLockScreenLyrics(mediaId: String?) {
+        handler.removeCallbacks(lockLyricsRun)
+        activeLyricLines = emptyList()
+        activeLyricOffset = 0L
+        activeLyricText = ""
+        lyricSongId = mediaId
+        if (fx("lock_lyrics", 0) != 1 || mediaId.isNullOrBlank()) {
+            publishLockScreenLyric("")
+            return
+        }
+        val id = mediaId.toLongOrNull()
+        if (id == null) {
+            publishLockScreenLyric("")
+            return
+        }
+        withKey(id) { key ->
+            if (key.isNullOrBlank() || lyricSongId != mediaId || fx("lock_lyrics", 0) != 1) {
+                publishLockScreenLyric("")
+                return@withKey
+            }
+            try {
+                ioThread.execute {
+                    val result = LyricsStore(this).load(key)
+                    val lines = result?.synced.orEmpty()
+                    val offset = LyricsPrefs.offset(this, key)
+                    handler.post {
+                        if (lyricSongId != mediaId || fx("lock_lyrics", 0) != 1) return@post
+                        activeLyricLines = lines
+                        activeLyricOffset = offset
+                        updateLockScreenLyric()
+                        if (player.isPlaying) {
+                            handler.removeCallbacks(lockLyricsRun)
+                            handler.post(lockLyricsRun)
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+    }
+
+    /** Find the active timed line using the same LRC timestamps and per-song offset as the lyrics screen. */
+    private fun updateLockScreenLyric() {
+        if (fx("lock_lyrics", 0) != 1 || activeLyricLines.isEmpty()) {
+            if (activeLyricText.isNotEmpty()) {
+                activeLyricText = ""
+                publishLockScreenLyric("")
+            }
+            return
+        }
+        val position = player.currentPosition - activeLyricOffset
+        val line = activeLyricLines.lastOrNull { it.timeMs <= position }?.text.orEmpty()
+        if (line != activeLyricText) {
+            activeLyricText = line
+            publishLockScreenLyric(line)
+        }
+    }
+
+    /** Publish lyrics through standard media metadata; Android decides how much the lock screen displays. */
+    private fun publishLockScreenLyric(line: String) {
+        if (!::player.isInitialized || player.mediaItemCount == 0) return
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until player.mediaItemCount) return
+        val current = player.getMediaItemAt(index)
+        val base = current.mediaMetadata
+        val metadata = base.buildUpon()
+            .setSubtitle(line.takeIf { it.isNotBlank() })
+            .setDescription(line.takeIf { it.isNotBlank() })
+            .build()
+        player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(metadata).build())
+    }
 
     private fun updateWidget() {
         val md = player.mediaMetadata
@@ -802,6 +893,14 @@ class PlaybackService : MediaLibraryService() {
                 handler.post(fadeRun)
             }
             "lock_btn" -> refreshLayout()
+            "lock_lyrics" -> {
+                handler.removeCallbacks(lockLyricsRun)
+                activeLyricText = ""
+                if (value == 1) {
+                    loadLockScreenLyrics(player.currentMediaItem?.mediaId)
+                    if (player.isPlaying) handler.post(lockLyricsRun)
+                } else publishLockScreenLyric("")
+            }
             "norm" -> applyNorm()
             else -> applyFx()
         }
@@ -831,7 +930,7 @@ class PlaybackService : MediaLibraryService() {
         b.putFloat("pro_pre", proPre)
         b.putFloat("pro_headroom", headroomDb())
         b.putFloatArray("pro_gains", proGains.copyOf())
-        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip", "vocal")) b.putInt("fx_$k", fx(k))
+        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip", "vocal", "lock_lyrics")) b.putInt("fx_$k", fx(k))
         b.putInt("fx_noisy", fx("noisy", 1))
         b.putInt("fx_gapless", fx("gapless", if (fx("xfade") > 0) 0 else 1))
         b.putInt("fx_lock_btn", fx("lock_btn", 1))

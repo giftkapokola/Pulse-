@@ -319,6 +319,12 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit, section: Int = 0) {
             "Adds a heart and a repeat button to the notification and the lock screen player.",
             ex.getInt("fx_lock_btn", 1) == 1
         ) { vm.setFx("lock_btn", if (it) 1 else 0) }
+        Spacer(Modifier.height(12.dp))
+        SwitchRow(
+            "Live lyrics on lock screen",
+            "Updates the current synchronized lyric in the media information while music plays. Android decides whether your lock screen displays this extra line; synced lyrics must already be saved on this phone.",
+            ex.getInt("fx_lock_lyrics", 0) == 1
+        ) { vm.setFx("lock_lyrics", if (it) 1 else 0) }
     }
     val appInfoBlock: @Composable () -> Unit = {
         Row(
