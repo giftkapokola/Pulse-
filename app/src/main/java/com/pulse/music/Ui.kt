@@ -502,7 +502,7 @@ fun Shell(vm: PlayerVM) {
                                 Text(
                                     stringResource(R.string.songs_count, visibleSongs.size),
                                     fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(2f, fill = false), color = Color.White.copy(alpha = 0.6f)
+                                    color = Color.White.copy(alpha = 0.6f)
                                 )
                                 IconButton(onClick = { showSort = true }) {
                                     Icon(Icons.Filled.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
@@ -747,20 +747,20 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
         Spacer(Modifier.width(if (compact) 12.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 15.sp else 16.sp,
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 14.sp else 15.sp, letterSpacing = (-0.2).sp,
                 color = if (current) PulsePink else Color.White
             )
             Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
-                        stringResource(R.string.lyric_badge), fontSize = 9.sp, color = PulsePink, maxLines = 1,
+                        stringResource(R.string.lyric_badge), fontSize = 8.sp, color = PulsePink, maxLines = 1,
                         modifier = Modifier.border(0.8.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 12.sp else 13.sp,
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, letterSpacing = (-0.1).sp,
                     color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
