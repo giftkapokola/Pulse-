@@ -94,11 +94,11 @@ fun Modifier.vinylGrooves(): Modifier = this.drawBehind {
 // ---- compact rows ---------------------------------------------------------------------------------------
 
 object RowDensity {
-    var compact by mutableStateOf(true)
+    var compact by mutableStateOf(false)
         private set
 
     fun load(ctx: Context) {
-        compact = ctx.applicationContext.getSharedPreferences("pulse_rows", Context.MODE_PRIVATE).getBoolean("compact", true)
+        compact = ctx.applicationContext.getSharedPreferences("pulse_rows", Context.MODE_PRIVATE).getBoolean("compact", false)
     }
 
     fun set(ctx: Context, value: Boolean) {

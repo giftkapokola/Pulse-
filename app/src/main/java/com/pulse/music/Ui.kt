@@ -1,5 +1,8 @@
 package com.pulse.music
 
+import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.offset
@@ -490,13 +493,13 @@ fun Shell(vm: PlayerVM) {
                         ) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
-                                    Modifier.size(34.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape)
+                                    Modifier.size(30.dp).border(1.5.dp, Color.White, CircleShape).clip(CircleShape)
                                         .clickable(enabled = visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0) },
                                     contentAlignment = Alignment.Center
-                                ) { Icon(Icons.Filled.PlayArrow, "Play all", tint = Color.White, modifier = Modifier.size(22.dp)) }
+                                ) { Icon(Icons.Filled.PlayArrow, "Play all", tint = Color.White, modifier = Modifier.size(20.dp)) }
                                 Spacer(Modifier.width(14.dp))
                                 IconButton(onClick = { if (visibleSongs.isNotEmpty()) vm.shuffleAll(visibleSongs) }) {
-                                    Icon(Icons.Filled.Shuffle, "Shuffle", tint = Color.White, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Outlined.Shuffle, "Shuffle", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Text(
@@ -505,7 +508,7 @@ fun Shell(vm: PlayerVM) {
                                     color = Color.White.copy(alpha = 0.6f)
                                 )
                                 IconButton(onClick = { showSort = true }) {
-                                    Icon(Icons.Filled.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Outlined.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
@@ -747,20 +750,20 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
         Spacer(Modifier.width(if (compact) 12.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 14.sp else 15.sp, lineHeight = if (compact) 17.sp else 19.sp, letterSpacing = (-0.2).sp,
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 14.sp else 16.sp, lineHeight = if (compact) 17.sp else 20.sp, letterSpacing = (-0.2).sp,
                 color = if (current) PulsePink else Color.White
             )
-            Spacer(Modifier.height(if (compact) 0.dp else 1.dp))
+            Spacer(Modifier.height(if (compact) 0.dp else 3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (song.key in LocalLyricKeys.current) {
                     Text(
-                        stringResource(R.string.lyric_badge), fontSize = 8.sp, lineHeight = 10.sp, color = PulsePink, maxLines = 1,
+                        stringResource(R.string.lyric_badge), fontSize = if (compact) 8.sp else 10.sp, lineHeight = if (compact) 10.sp else 12.sp, color = PulsePink, maxLines = 1,
                         modifier = Modifier.border(0.8.dp, PulsePink, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 12.sp, lineHeight = 13.sp, letterSpacing = (-0.1).sp,
+                    song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (compact) 11.sp else 13.sp, lineHeight = if (compact) 13.sp else 16.sp, letterSpacing = (-0.1).sp,
                     color = if (current) PulsePink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1479,7 +1482,7 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    label, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    label, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     color = Color.White.copy(alpha = if (on) 1f else 0.5f)
                 )
                 Spacer(Modifier.height(4.dp))
@@ -1505,22 +1508,23 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
         val spin = rememberInfiniteTransition(label = "disc")
         val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "a")
         Box(
-            Modifier.size(48.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF0B0B0B))
+            Modifier.size(52.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF0B0B0B))
                 .vinylGrooves(),
             contentAlignment = Alignment.Center
         ) {
-            Art(item.mediaMetadata.artworkUri, Modifier.size(24.dp), 12.dp)
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
+            Box(Modifier.size(24.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Text(
             item.titleText + " - " + item.artistText,
             modifier = Modifier.weight(1f).basicMarquee(), maxLines = 1,
-            fontSize = 14.sp, color = Color.White
+            fontSize = 15.sp, color = Color.White
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(32.dp).border(1.5.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
+            Modifier.size(32.dp).border(1.2.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1528,7 +1532,7 @@ fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
                 if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp)
             )
         }
-        IconButton(onClick = onQueue) { Icon(Icons.Filled.QueueMusic, "Queue", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        IconButton(onClick = onQueue) { Icon(Icons.Outlined.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(24.dp)) }
     }
 }
 
