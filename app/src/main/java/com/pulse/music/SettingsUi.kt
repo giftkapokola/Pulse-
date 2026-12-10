@@ -50,6 +50,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -300,7 +304,12 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
 
 /** A page of headings with paragraphs under them. Used for the About sub pages. */
 @Composable
-private fun InfoPage(title: String, onBack: () -> Unit, parts: List<Pair<String, String>>) {
+private fun InfoPage(
+    title: String,
+    onBack: () -> Unit,
+    parts: List<Pair<String, String>>,
+    extra: @Composable ColumnScope.() -> Unit = {}
+) {
     SetScaffold(title, onBack) {
         Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
             parts.forEach { (head, body) ->
@@ -312,6 +321,7 @@ private fun InfoPage(title: String, onBack: () -> Unit, parts: List<Pair<String,
                 Text(body, fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.75f))
             }
         }
+        extra()
     }
 }
 
@@ -367,15 +377,54 @@ fun FeaturesPage(onBack: () -> Unit) = InfoPage(
 )
 
 @Composable
-fun OpenSourcePage(onBack: () -> Unit) = InfoPage(
-    "Open Source Licenses", onBack, listOf(
-        "" to "Pulse Music is built with the open-source software below. Thank you to everyone who makes it.",
-        "Libraries" to "AndroidX Media3 (ExoPlayer, Session, Common) - Apache License 2.0\nAndroidX Core, Activity, Lifecycle - Apache License 2.0\nJetpack Compose and Material 3 and Material icons - Apache License 2.0\nCoil - Apache License 2.0\nGoogle Play services Auth, Credentials and Google ID - Google APIs terms\njaudiotagger - GNU LGPL 2.1 or later",
-        "Fonts" to "Inter, Poppins, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief, Bitter, DM Sans, Lora, Montserrat, Open Sans and Source Sans 3 - SIL Open Font License 1.1\nRoboto - Apache License 2.0",
-        "Lyrics" to "Lyrics are looked up from LRCLIB, a free community lyrics service, only when you open the lyrics screen or switch on lyrics download.",
-        "Full texts" to "The full text of each license is available from the project that publishes the library or font."
-    )
-)
+fun OpenSourcePage(onBack: () -> Unit) {
+    var fontTexts by rememberSaveable { mutableStateOf(false) }
+    if (fontTexts) {
+        FontLicensesPage { fontTexts = false }
+        return
+    }
+    InfoPage(
+        "Open Source Licenses", onBack, listOf(
+            "" to "Pulse Music is built with the open-source software below. Thank you to everyone who makes it.",
+            "Libraries" to "AndroidX Media3 (ExoPlayer, Session, Common) - Apache License 2.0\nAndroidX Core, Activity, Lifecycle - Apache License 2.0\nJetpack Compose and Material 3 and Material icons - Apache License 2.0\nCoil - Apache License 2.0\nGoogle Play services Auth, Credentials and Google ID - Google APIs terms\njaudiotagger - GNU LGPL 2.1 or later",
+            "Fonts" to "Inter, Poppins, Fira Sans, Crimson Text, Anonymous Pro, Comic Relief, Bitter, DM Sans, Lora, Montserrat, Open Sans, Roboto and Source Sans 3 - SIL Open Font License 1.1",
+            "Lyrics" to "Lyrics are looked up from LRCLIB, a free community lyrics service, only when you open the lyrics screen or switch on lyrics download."
+        )
+    ) {
+        Spacer(Modifier.height(10.dp))
+        SetRow("Font licenses", "Full license text for every bundled font.", Icons.Outlined.Description) { fontTexts = true }
+        Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
+            Text(
+                "The full text of each library license is available from the project that publishes it.",
+                fontSize = 15.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.75f)
+            )
+        }
+    }
+}
+
+/** Shows assets/font-licenses: the copyright notice and SIL Open Font License text for each bundled font. */
+@Composable
+private fun FontLicensesPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember {
+        try {
+            ctx.assets.open("font-licenses").bufferedReader().use { it.readText() }
+        } catch (t: Throwable) {
+            "The font license file could not be opened."
+        }
+    }
+    // Back goes to Open Source Licenses, not all the way out of About.
+    BackHandler(onBack = onBack)
+    SetScaffold("Font licenses", onBack) {
+        SelectionContainer {
+            Text(
+                text, Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                color = Color.White.copy(alpha = 0.8f)
+            )
+        }
+    }
+}
 
 @Composable
 fun CopyrightPage(onBack: () -> Unit) = InfoPage(
