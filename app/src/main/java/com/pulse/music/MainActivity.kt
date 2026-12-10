@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         val model = vm
         lifecycleScope.launch {
             androidx.compose.runtime.snapshotFlow {
-                listOf(model.loaded, model.playlists, model.favorites, model.playCounts, model.history, model.ruleLists)
+                listOf(model.loaded, model.playlists, model.favorites, model.playCounts, model.history, model.ruleLists, SupabaseAuth.signedIn)
             }.collectLatest {
                 delay(20_000)
                 CloudSync.sync(applicationContext, vm)
