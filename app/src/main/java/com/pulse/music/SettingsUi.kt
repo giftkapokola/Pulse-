@@ -329,16 +329,26 @@ fun AboutInfoPage(onBack: () -> Unit) = InfoPage(
 @Composable
 fun WhatsNewPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
-    InfoPage(
-        "What's New", onBack, listOf(
+    var notes by remember { mutableStateOf(ReleaseNotes.cached(ctx)) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        ReleaseNotes.refresh(ctx)?.let { notes = it }
+    }
+    val n = notes
+    val parts: List<Pair<String, String>> = if (n != null) {
+        listOf("" to "Installed version ${versionName(ctx)}", "" to "Latest release: ${n.first}") + ReleaseNotes.sections(n.second)
+    } else {
+        // no release notes downloaded yet (first start offline): show the built-in summary
+        listOf(
             "" to "Version ${versionName(ctx)}",
             "A new Settings and About" to "Settings is now grouped into Playback, Music Library, Appearance, Notifications & Controls, Storage & Data and About & Support. About has a clear list of links, legal pages and support.",
             "Sound" to "Crossfade, gapless playback, volume levelling, skip silence and an equalizer with sound effects and presets.",
             "Library" to "Fix songs (titles, artists and covers), tag editing, hide short songs, smart playlists and a video-to-audio converter.",
             "Personalise" to "Player styles, widgets, app icon colours, themes and fonts.",
-            "Backup" to "Backup and restore on the phone, and optional Google Drive backup."
+            "Backup" to "Backup and restore on the phone, and optional Google Drive backup.",
+            "" to "Connect to the internet and open this page again to see the notes for the newest release."
         )
-    )
+    }
+    InfoPage("What's New", onBack, parts)
 }
 
 @Composable

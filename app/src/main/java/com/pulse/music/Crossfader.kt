@@ -41,7 +41,9 @@ class Crossfader(
     private val onNote: (String) -> Unit = {},
     // builds the same sound effects (equalizer, normalization, limiter...) on the tail player's audio session,
     // so the fading-out song is not louder than it was a moment before
-    private val tailEffects: (Int) -> List<AudioEffect> = { emptyList() }
+    private val tailEffects: (Int) -> List<AudioEffect> = { emptyList() },
+    // renderers for the tail player (used to run the vocal reducer on it too); null = plain player
+    private val tailRenderers: () -> androidx.media3.exoplayer.RenderersFactory? = { null }
 ) {
     private var tail: ExoPlayer? = null
     private var tailFx: List<AudioEffect> = emptyList()
@@ -144,7 +146,8 @@ class Crossfader(
 
     private fun prepareTail(len: Long, dur: Long) {
         val item = main.currentMediaItem ?: return
-        val p = ExoPlayer.Builder(context)
+        val rf = tailRenderers()
+        val p = (if (rf != null) ExoPlayer.Builder(context, rf) else ExoPlayer.Builder(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataFactory))
             .build()
         p.setAudioAttributes(audioAttrs, false) // never take audio focus: the main player owns it
