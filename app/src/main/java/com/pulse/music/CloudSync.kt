@@ -39,14 +39,14 @@ object CloudSync {
     private var backingUp = false
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("pulse_sync", Context.MODE_PRIVATE)
-    fun enabled(ctx: Context) = sp(ctx).getBoolean("on", false)
+    fun enabled(ctx: Context) = sp(ctx).getBoolean("on", true)
     fun setEnabled(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("on", on).apply() }
 
-    suspend fun sync(ctx: Context, vm: PlayerVM, allowOtherAccount: Boolean = false) = lock.withLock {
+    suspend fun sync(ctx: Context, vm: PlayerVM, allowOtherAccount: Boolean = false, force: Boolean = false) = lock.withLock {
         if (!enabled(ctx) || !vm.loaded) return@withLock
         status = "Syncing..."
         status = try {
-            withContext(Dispatchers.Main) { run(ctx, vm, allowOtherAccount) }
+            withContext(Dispatchers.Main) { run(ctx, vm, allowOtherAccount, force) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -54,7 +54,7 @@ object CloudSync {
         }
     }
 
-    private suspend fun run(ctx: Context, vm: PlayerVM, allow: Boolean): String {
+    private suspend fun run(ctx: Context, vm: PlayerVM, allow: Boolean, force: Boolean): String {
         val token = withContext(Dispatchers.IO) { SupabaseAuth.validToken(ctx) } ?: return "Sign in with Google to sync."
         val uid = JSONObject(String(Base64.decode(token.split(".")[1], Base64.URL_SAFE))).getString("sub")
         val owner = sp(ctx).getString("owner", "") ?: ""
@@ -69,7 +69,7 @@ object CloudSync {
             val remote = row?.getJSONObject("data")
             // no cloud row: never treat that as "everything was deleted"
             val base = if (remote != null && baseFile.exists()) JSONObject(baseFile.readText()) else null
-            val local = JSONObject(vm.exportBackup())
+            val local = coversToCloud(ctx, token, uid, JSONObject(vm.exportBackup()))
             val merged = CloudMerge.merge(base, local, remote)
             val saved = withContext(Dispatchers.IO) {
                 if (remote != null && CloudMerge.same(CloudMerge.merge(null, remote, null), merged)) true
@@ -83,16 +83,182 @@ object CloudSync {
             }
             if (saved) {
                 // keep anything changed on this phone while the network was busy
-                val now = JSONObject(vm.exportBackup())
+                val nowRaw = JSONObject(vm.exportBackup())
+                val now = coversToCloud(ctx, token, uid, nowRaw)
                 val result = CloudMerge.merge(local, now, merged)
-                if (!CloudMerge.same(CloudMerge.merge(null, now, null), result))
-                    check(vm.importBackup(CloudMerge.withLocalIds(result, now).toString()))
+                // a cover that could not be downloaded earlier is retried once per app run
+                val retry = !retriedCovers && hasCloudCovers(nowRaw)
+                if (retry || !CloudMerge.same(CloudMerge.merge(null, now, null), result)) {
+                    retriedCovers = true
+                    val restored = coversToLocal(ctx, token, uid, result)
+                    check(vm.importBackup(CloudMerge.withLocalIds(restored, nowRaw).toString()))
+                }
                 baseFile.writeText(merged.toString())
                 sp(ctx).edit().putString("owner", uid).apply()
+                // lyrics are synced after the library; a problem here must not make the whole sync fail
+                try { syncLyrics(ctx, token, uid, vm, force) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
                 return "Synced just now."
             }
         }
         return "Another phone is syncing. Try again."
+    }
+
+    // ---- lyrics ---------------------------------------------------------------------------------
+    // All saved lyrics travel as ONE compressed file (user-lyrics/<user id>/lyrics.json.gz) instead of one
+    // request per song. Both sides are merged: songs missing on one side are added, and when the same song
+    // differs (for example lyrics you imported yourself) the newer one wins. Runs at most every 10 minutes,
+    // or at once when you tap "Sync now".
+
+    private const val LYRICS_BUCKET = "user-lyrics"
+    private var lyricsAt = 0L
+
+    private suspend fun syncLyrics(ctx: Context, token: String, uid: String, vm: PlayerVM, force: Boolean) {
+        val started = System.currentTimeMillis()
+        if (!force && started - lyricsAt < 10 * 60_000L) return
+        val songs = vm.songs
+        val added = ArrayList<String>()
+        var reached = false
+        withContext(Dispatchers.IO) {
+            val store = LyricsStore(ctx)
+            val local = HashMap<String, LyricsResult>()
+            val localTime = HashMap<String, Long>()
+            for (s in songs) {
+                val r = store.load(s.key) ?: continue
+                if (r.isEmpty) continue
+                local[s.key] = r
+                localTime[s.key] = store.modified(s.key)
+            }
+            val path = "$LYRICS_BUCKET/$uid/lyrics.json.gz"
+            val got = storage(token, "GET", "authenticated/$path", null)
+            val remote = when {
+                got.first in 200..299 ->
+                    JSONObject(java.util.zip.GZIPInputStream(got.second.inputStream()).bufferedReader().use { it.readText() })
+                got.first == 400 || got.first == 404 -> JSONObject() // nothing saved yet
+                else -> return@withContext
+            }
+            reached = true
+
+            fun sameAs(o: JSONObject, r: LyricsResult) =
+                o.optString("lrc") == r.lrc && o.optString("plain") == r.plain && o.optBoolean("i") == r.instrumental
+
+            // this phone -> cloud: songs the cloud lacks, or where this phone's copy is newer
+            var upload = false
+            for ((k, mine) in local) {
+                val theirs = remote.optJSONObject(k)
+                if (theirs != null && sameAs(theirs, mine)) continue
+                val t = localTime[k] ?: 0L
+                if (theirs == null || t > theirs.optLong("t")) {
+                    remote.put(k, JSONObject().put("lrc", mine.lrc).put("plain", mine.plain).put("i", mine.instrumental).put("t", t))
+                    upload = true
+                }
+            }
+            // cloud -> this phone: songs this phone lacks, or where the cloud copy is newer
+            for (k in remote.keys().asSequence().toList()) {
+                val theirs = remote.optJSONObject(k) ?: continue
+                val cur = local[k] ?: store.load(k)?.takeIf { !it.isEmpty }
+                val identical = cur != null && sameAs(theirs, cur)
+                val curT = if (cur == null) 0L else (localTime[k] ?: store.modified(k))
+                if (cur == null || (!identical && theirs.optLong("t") > curT)) {
+                    store.save(k, LyricsResult(theirs.optString("lrc"), theirs.optString("plain"), theirs.optBoolean("i")), theirs.optLong("t"))
+                    added.add(k)
+                }
+            }
+            if (upload) {
+                val bytes = java.io.ByteArrayOutputStream().also { b ->
+                    java.util.zip.GZIPOutputStream(b).use { it.write(remote.toString().toByteArray(Charsets.UTF_8)) }
+                }.toByteArray()
+                val r = storage(token, "POST", path, bytes, "application/gzip")
+                if (r.first !in 200..299) reached = false // try again next time
+            }
+        }
+        if (reached) lyricsAt = started
+        added.forEach { vm.markLyrics(it) } // shows the Lyric badge on restored songs
+    }
+
+    // ---- cover pictures -------------------------------------------------------------------------
+    // Covers are files inside the app, so they are copied to a private Storage bucket (user-covers/<user id>/)
+    // and the synced data refers to them as "cloud:<file name>" instead of a path on this phone.
+
+    private const val BUCKET = "user-covers"
+    private var retriedCovers = false
+
+    private fun storage(token: String, method: String, path: String, body: ByteArray?, contentType: String = "image/jpeg"): Pair<Int, ByteArray> {
+        val c = URL(SupabaseConfig.URL + "/storage/v1/object/" + path).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.setRequestProperty("apikey", SupabaseConfig.KEY)
+            c.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                c.setRequestProperty("Content-Type", contentType)
+                c.setRequestProperty("x-upsert", "true")
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
+            }
+            val code = c.responseCode
+            val stream = if (code >= 400) c.errorStream else c.inputStream
+            return Pair(code, stream?.use { it.readBytes() } ?: ByteArray(0))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun hasCloudCovers(data: JSONObject): Boolean {
+        val fixes = data.optJSONObject("fixes") ?: return false
+        return fixes.keys().asSequence().any { fixes.optJSONObject(it)?.optString("art", "")?.startsWith("cloud:") == true }
+    }
+
+    /** Uploads this phone's cover files and swaps their paths for "cloud:<name>". A failed upload keeps the path and retries next sync. */
+    private suspend fun coversToCloud(ctx: Context, token: String, uid: String, data: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val out = JSONObject(data.toString())
+        val fixes = out.optJSONObject("fixes") ?: return@withContext out
+        val prefs = sp(ctx)
+        val done = HashSet(prefs.getStringSet("covers_$uid", emptySet()) ?: emptySet())
+        var changed = false
+        for (key in fixes.keys().asSequence().toList()) {
+            val fix = fixes.optJSONObject(key) ?: continue
+            val art = fix.optString("art", "")
+            if (!art.startsWith("file://")) continue
+            val file = File(android.net.Uri.parse(art).path ?: continue)
+            if (!file.exists()) { fix.put("art", ""); continue } // the picture is gone (e.g. after a reinstall)
+            val name = file.name
+            if (name !in done) {
+                val r = try { storage(token, "POST", "$BUCKET/$uid/$name", file.readBytes()) } catch (e: java.io.IOException) { null }
+                if (r == null || r.first !in 200..299) continue
+                done.add(name); changed = true
+            }
+            fix.put("art", "cloud:$name")
+        }
+        if (changed) prefs.edit().putStringSet("covers_$uid", done).apply()
+        out
+    }
+
+    /** Downloads any cover this phone does not have yet and turns "cloud:<name>" back into a file path. */
+    private suspend fun coversToLocal(ctx: Context, token: String, uid: String, data: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val out = JSONObject(data.toString())
+        val fixes = out.optJSONObject("fixes") ?: return@withContext out
+        val dir = File(ctx.filesDir, "covers").apply { mkdirs() }
+        val prefs = sp(ctx)
+        val done = HashSet(prefs.getStringSet("covers_$uid", emptySet()) ?: emptySet())
+        for (key in fixes.keys().asSequence().toList()) {
+            val fix = fixes.optJSONObject(key) ?: continue
+            val art = fix.optString("art", "")
+            if (!art.startsWith("cloud:")) continue
+            val name = art.removePrefix("cloud:")
+            if (name.isEmpty() || name.contains("/") || name.contains("..")) continue
+            val file = File(dir, name)
+            if (!file.exists()) {
+                val r = try { storage(token, "GET", "authenticated/$BUCKET/$uid/$name", null) } catch (e: java.io.IOException) { null }
+                if (r == null || r.first !in 200..299 || r.second.size < 500) continue // keep the cloud reference, try again later
+                file.writeBytes(r.second)
+            }
+            done.add(name)
+            fix.put("art", android.net.Uri.fromFile(file).toString())
+        }
+        prefs.edit().putStringSet("covers_$uid", done).apply()
+        out
     }
 
     private fun http(token: String, method: String, query: String, body: JSONObject?): String {
@@ -181,12 +347,12 @@ fun CloudSyncCard(vm: PlayerVM) {
                 Text(status, color = if (on && status.startsWith("Synced")) Color(0xFF5CE08A) else grey, fontSize = 12.sp)
             }
             Switch(
-                on, { on = it; CloudSync.setEnabled(ctx, it); if (it) scope.launch { CloudSync.sync(ctx, vm) } },
+                on, { on = it; CloudSync.setEnabled(ctx, it); if (it) scope.launch { CloudSync.sync(ctx, vm, force = true) } },
                 colors = SwitchDefaults.colors(checkedTrackColor = PulsePink, checkedThumbColor = Color.White)
             )
         }
         if (on) androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 6.dp)) {
-            TextButton(onClick = { scope.launch { CloudSync.sync(ctx, vm) } }) { Text("Sync now", color = PulsePink) }
+            TextButton(onClick = { scope.launch { CloudSync.sync(ctx, vm, force = true) } }) { Text("Sync now", color = PulsePink) }
             if (CloudSync.otherAccount)
                 TextButton(onClick = { scope.launch { CloudSync.sync(ctx, vm, true) } }) { Text("Merge into this account anyway", color = PulsePink) }
         }

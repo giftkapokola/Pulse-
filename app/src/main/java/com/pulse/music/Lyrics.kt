@@ -302,6 +302,15 @@ class LyricsStore(ctx: Context) {
             file(key).writeText(JSONObject().put("lrc", r.lrc).put("plain", r.plain).put("instrumental", r.instrumental).toString())
         } catch (t: Throwable) { }
     }
+
+    /** When the saved lyrics of this song were last written (0 if none). Used to tell which copy is newer when syncing. */
+    fun modified(key: String): Long = try { file(key).lastModified() } catch (t: Throwable) { 0L }
+
+    /** Saves lyrics that came from another phone, keeping their original time so the newer copy still wins later. */
+    fun save(key: String, r: LyricsResult, modified: Long) {
+        save(key, r)
+        if (modified > 0L) try { file(key).setLastModified(modified) } catch (t: Throwable) { }
+    }
 }
 
 /**
