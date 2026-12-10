@@ -1,6 +1,11 @@
 package com.pulse.music
 
 import android.content.Context
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,8 +78,9 @@ import java.util.UUID
  * In-app surveys.
  *
  * Surveys live in Supabase (table "surveys", created by supabase_survey.sql), so you can start, change
- * or stop a survey from the Supabase dashboard without releasing a new app. Answers go to the table
- * "survey_responses". Each phone can answer each survey once.
+ * or stop surveys from the Supabase dashboard without releasing a new app. Any number of surveys can
+ * be active at once: the Survey tab lists them all, and the invitation offers one at a time.
+ * Answers go to the table "survey_responses". Each phone can answer each survey once.
  *
  * Question types: "rating" (1 to 5 stars), "nps" (0 to 10), "single" (pick one), "multi" (pick any), "text".
  */
@@ -107,9 +113,13 @@ object SurveyApi {
 
     fun countOpen(ctx: Context) { val sp = sp(ctx); sp.edit().putInt("opens", sp.getInt("opens", 0) + 1).apply() }
     fun answered(ctx: Context, id: String) = sp(ctx).getBoolean("done_$id", false)
-    private fun markAnswered(ctx: Context, id: String) = sp(ctx).edit().putBoolean("done_$id", true).apply()
-    fun neverAsk(ctx: Context, id: String) = sp(ctx).edit().putBoolean("never_$id", true).apply()
-    fun snooze(ctx: Context) = sp(ctx).edit().putLong("snooze_until", System.currentTimeMillis() + SNOOZE_DAYS * DAY).apply()
+    private fun markAnswered(ctx: Context, id: String) = snoozeAnd(ctx) { it.putBoolean("done_$id", true) }
+    fun neverAsk(ctx: Context, id: String) = snoozeAnd(ctx) { it.putBoolean("never_$id", true) }
+    fun snooze(ctx: Context) = snoozeAnd(ctx) { it }
+
+    /** After any invitation (answered, "Not now" or "Don't ask again") the next one waits a week. */
+    private fun snoozeAnd(ctx: Context, more: (android.content.SharedPreferences.Editor) -> android.content.SharedPreferences.Editor) =
+        more(sp(ctx).edit()).putLong("snooze_until", System.currentTimeMillis() + SNOOZE_DAYS * DAY).apply()
 
     /** True when it is a good moment to invite this person to the survey. */
     fun shouldPrompt(ctx: Context, id: String): Boolean {
@@ -121,14 +131,20 @@ object SurveyApi {
         return System.currentTimeMillis() - installed >= MIN_DAYS * DAY
     }
 
-    /** Blocks. The newest active survey, or null (none running, offline, or the SQL is not set up yet). */
-    fun fetchActive(ctx: Context): Survey? = try {
-        val r = http("GET", "/rest/v1/surveys?select=id,title,intro,questions&active=eq.true&order=created_at.desc&limit=1", null, null)
+    /**
+     * Blocks. Every active survey, newest first. Empty when none are running; null when offline or
+     * the SQL is not set up yet.
+     */
+    fun fetchActive(ctx: Context): List<Survey>? = try {
+        val r = http("GET", "/rest/v1/surveys?select=id,title,intro,questions&active=eq.true&order=created_at.desc&limit=50", null, null)
         if (r.first !in 200..299) null else {
             val arr = JSONArray(r.second)
-            if (arr.length() == 0) null else parse(arr.getJSONObject(0))
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(::parse) }
         }
     } catch (t: Throwable) { null }
+
+    /** The survey to invite this person to now, if any: the oldest active one they have not answered or declined. */
+    fun toInvite(ctx: Context, surveys: List<Survey>): Survey? = surveys.lastOrNull { shouldPrompt(ctx, it.id) }
 
     private fun parse(o: JSONObject): Survey? {
         val qs = o.optJSONArray("questions") ?: return null
@@ -222,8 +238,8 @@ fun SurveyPrompt() {
         SurveyApi.checkedThisRun = true
         SurveyApi.countOpen(app)
         delay(30_000)
-        val s = withContext(Dispatchers.IO) { SurveyApi.fetchActive(app) } ?: return@LaunchedEffect
-        if (SurveyApi.shouldPrompt(app, s.id)) { survey = s; ask = true }
+        val all = withContext(Dispatchers.IO) { SurveyApi.fetchActive(app) } ?: return@LaunchedEffect
+        SurveyApi.toInvite(app, all)?.let { survey = it; ask = true }
     }
 
     val s = survey ?: return
@@ -259,22 +275,70 @@ fun SurveyPrompt() {
 
 // ---- Survey tab (Help & Feedback) ----------------------------------------------------------------
 
-/** The Survey tab: the running survey, or a short note when there is none. */
+/** The Survey tab: every running survey, with the ones still to answer first. */
 @Composable
 fun SurveyTab() {
     val app = LocalContext.current.applicationContext
     var loading by remember { mutableStateOf(true) }
-    var survey by remember { mutableStateOf<Survey?>(null) }
-    LaunchedEffect(Unit) {
-        survey = withContext(Dispatchers.IO) { SurveyApi.fetchActive(app) }
+    var surveys by remember { mutableStateOf<List<Survey>?>(null) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refresh) {
+        surveys = withContext(Dispatchers.IO) { SurveyApi.fetchActive(app) }
         loading = false
     }
-    val s = survey
+    val list = surveys
+    val open = list?.firstOrNull { it.id == openId }
+    if (open != null) {
+        BackHandler { openId = null; refresh++ }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { openId = null; refresh++ }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to surveys", tint = Color.White) }
+                Text(open.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            }
+            SurveyForm(open, onClose = { openId = null; refresh++ })
+        }
+        return
+    }
     when {
         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = PulsePink) }
-        s == null -> SurveyMessage("No survey right now", "When we run a survey it will appear here. You can always send us feedback in the Feedback tab.")
-        SurveyApi.answered(app, s.id) -> SurveyMessage("Thank you!", "You already answered our latest survey.")
-        else -> SurveyForm(s, onClose = null)
+        list == null -> SurveyMessage("Can't load surveys", "Check your internet connection and open this tab again.")
+        list.isEmpty() -> SurveyMessage("No surveys right now", "When we run a survey it will appear here. You can always send us feedback in the Feedback tab.")
+        else -> {
+            // still to answer first, then the answered ones
+            val sorted = list.sortedBy { SurveyApi.answered(app, it.id) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                val left = sorted.count { !SurveyApi.answered(app, it.id) }
+                Text(
+                    if (left == 0) "You've answered every survey. Thank you!" else "$left survey" + (if (left == 1) "" else "s") + " to answer",
+                    fontSize = 15.sp, color = Color.White.copy(alpha = 0.65f)
+                )
+                Spacer(Modifier.height(8.dp))
+                sorted.forEach { sv ->
+                    val done = SurveyApi.answered(app, sv.id)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable(enabled = !done) { openId = sv.id }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(sv.title, fontSize = 17.sp, color = Color.White)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (done) "Answered" else "${sv.questions.size} questions",
+                                fontSize = 14.sp, color = if (done) Color(0xFF5DCAA5) else Color.White.copy(alpha = 0.55f)
+                            )
+                        }
+                        Icon(
+                            if (done) Icons.Filled.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                            tint = if (done) Color(0xFF5DCAA5) else Color.White.copy(alpha = 0.6f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
