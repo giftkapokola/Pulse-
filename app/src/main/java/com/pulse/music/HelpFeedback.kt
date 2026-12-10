@@ -105,8 +105,13 @@ fun HelpFeedbackPage(startTab: Int = 0, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             HelpTab("FAQ", tab == 0, Modifier.weight(1f)) { tab = 0 }
             HelpTab("Feedback", tab == 1, Modifier.weight(1f)) { tab = 1 }
+            HelpTab("Survey", tab == 2, Modifier.weight(1f)) { tab = 2 }
         }
-        if (tab == 0) FaqTab() else FeedbackTab()
+        when (tab) {
+            0 -> FaqTab()
+            1 -> FeedbackTab()
+            else -> SurveyTab()
+        }
     }
 }
 

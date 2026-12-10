@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             PulseTheme {
                 SplashOverlay { Root(vm) }
+                // invites people to the running survey (Survey.kt), at most once per app start
+                SurveyPrompt()
             }
         }
         handleOpenIntent(intent)
