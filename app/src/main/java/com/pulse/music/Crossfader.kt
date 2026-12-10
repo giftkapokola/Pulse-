@@ -27,7 +27,7 @@ import kotlin.math.sin
  *
  * Crossfade is skipped (the song simply plays on as normal) when: repeat-one is on, there is no next song,
  * the song length is unknown, an A-B loop or the "end of this song" sleep timer is active, or anything goes wrong.
- * Known limit: the fading-out tail does not go through the equalizer / sound effects / vocal reducer.
+ * The fading-out tail gets the same sound effects, level stage and vocal reducer as the main player (see the tail* builders).
  */
 class Crossfader(
     private val context: Context,

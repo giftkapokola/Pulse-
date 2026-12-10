@@ -558,6 +558,13 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
                         }
                     }
                     Text(stringResource(R.string.db_per_band), color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp).align(Alignment.CenterHorizontally))
+                    val headroom = ex.getFloat("fx_headroom", 0f)
+                    if (headroom < -0.05f) {
+                        Text(
+                            "Turned the volume down by " + String.format(Locale.US, "%.1f", -headroom) + " dB so boosts cannot clip.",
+                            color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(bottom = 6.dp).align(Alignment.CenterHorizontally)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

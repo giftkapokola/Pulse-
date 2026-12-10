@@ -226,6 +226,17 @@ class PlaybackService : MediaLibraryService() {
     }
     private val ioThread = Executors.newSingleThreadExecutor()
     private val vocalReducer = VocalReducer()
+    // lowers the level before Android's effects so the basic equalizer and bass boost cannot clip
+    private val gainProc = GainProcessor()
+    // volume normalization: each song is measured once (and remembered), then moved toward -16 LUFS
+    private var normGainDb = 0f
+    private val scanning = HashSet<String>()
+    private val scanThread = Executors.newSingleThreadExecutor(java.util.concurrent.ThreadFactory { r ->
+        Thread {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (t: Throwable) { }
+            r.run()
+        }.apply { name = "pulse-loudness" }
+    })
     private var queueDirty = false
     private val queueRun = Runnable { saveQueueNow() }
     private val saveRun = object : Runnable {
@@ -263,7 +274,7 @@ class PlaybackService : MediaLibraryService() {
             ): androidx.media3.exoplayer.audio.AudioSink =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(vocalReducer))
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(gainProc, vocalReducer))
                     .build()
         }
             .setEnableAudioFloatOutput(true)
@@ -291,19 +302,20 @@ class PlaybackService : MediaLibraryService() {
             { sleepAfterSong || abA >= 0 || abB >= 0 },
             tailEffects = { id -> buildTailEffects(id) },
             tailRenderers = {
-                // the fading-out song gets the vocal reducer too (only when it is switched on)
-                if (fx("vocal") <= 0) null else {
-                    val vr = VocalReducer().also { it.strength = fx("vocal") / 100f }
-                    object : androidx.media3.exoplayer.DefaultRenderersFactory(applicationContext) {
-                        override fun buildAudioSink(
-                            context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
-                        ): androidx.media3.exoplayer.audio.AudioSink =
-                            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                                .setEnableFloatOutput(enableFloatOutput)
-                                .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(vr))
-                                .build()
-                    }.setEnableAudioFloatOutput(true)
-                }
+                // the fading-out song gets the same level stage (and the vocal reducer when it is on)
+                val g = GainProcessor().also { it.setGain(totalPreGainDb()); it.jumpToTarget() }
+                val procs: Array<androidx.media3.common.audio.AudioProcessor> =
+                    if (fx("vocal") <= 0) arrayOf(g)
+                    else arrayOf(g, VocalReducer().also { it.strength = fx("vocal") / 100f })
+                object : androidx.media3.exoplayer.DefaultRenderersFactory(applicationContext) {
+                    override fun buildAudioSink(
+                        context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+                    ): androidx.media3.exoplayer.audio.AudioSink =
+                        androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                            .setEnableFloatOutput(enableFloatOutput)
+                            .setAudioProcessors(procs)
+                            .build()
+                }.setEnableAudioFloatOutput(true)
             }
         )
         if (fx("xfade") > 0) crossfader.start()
@@ -340,6 +352,8 @@ class PlaybackService : MediaLibraryService() {
                 // a new song ends the A-B loop (repeat-one keeps it)
                 if ((abA >= 0 || abB >= 0) && mediaItem?.mediaId != abItem) setAb(-1L, -1L)
                 refreshLayout()
+                updateNorm(300)
+                prefetchNorm()
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -376,6 +390,8 @@ class PlaybackService : MediaLibraryService() {
 
         restoreQueue()
         setupEq(player.audioSessionId)
+        updateNorm(40)
+        prefetchNorm()
 
         // tapping the notification (or the lock-screen player) opens the app
         val openApp = PendingIntent.getActivity(
@@ -814,8 +830,71 @@ class PlaybackService : MediaLibraryService() {
     /** How far the overall level is pulled down so the biggest boost cannot clip (dB, 0 or negative). */
     private fun headroomDb(): Float = if (proOn && proAuto) -(proGains.maxOrNull() ?: 0f).coerceAtLeast(0f) else 0f
 
-    private fun totalInputGainDb(): Float =
-        (if (fx("norm") != 0) 2f else 0f) + (if (proOn) proPre + headroomDb() else 0f)
+    /**
+     * How far the song is lowered before Android's basic effects (equalizer, bass boost) so their boosts cannot clip
+     * (dB, 0 or negative). The Pro EQ keeps its own headroom, so this is 0 while it is on. The bass part is an estimate:
+     * phones differ in how much a full bass boost adds. The loudness boost is not compensated on purpose: it exists to be louder.
+     */
+    private fun legacyHeadroomDb(): Float {
+        if (proOn) return 0f
+        var boost = 0f
+        if (eqOn) {
+            prefs.getString("eq_levels", null)?.split(",")?.forEach { v ->
+                val mb = v.toIntOrNull() ?: return@forEach
+                boost = maxOf(boost, mb / 100f)
+            }
+        }
+        boost += fx("bass") / 1000f * 6f
+        return -boost.coerceIn(0f, 12f)
+    }
+
+    private fun totalInputGainDb(): Float = if (proOn) proPre + headroomDb() else 0f
+
+    // ---- volume normalization ---------------------------------------------------------------------
+
+    /** Everything the front-of-chain level stage does: headroom for the basic effects, plus this song's normalization. */
+    private fun totalPreGainDb(): Float = legacyHeadroomDb() + normGainDb
+
+    private fun itemUri(item: MediaItem?): Uri? =
+        item?.localConfiguration?.uri?.takeIf { it.scheme == "content" || it.scheme == "file" }
+
+    /** Sets the normalization for the song playing now: from its saved measurement, or (first time) measures it in the background. */
+    private fun updateNorm(glideMs: Int) {
+        val item = player.currentMediaItem
+        val id = item?.mediaId
+        var g = 0f
+        if (fx("norm") != 0 && id != null) {
+            if (LoudnessCache.known(this, id)) g = LoudnessCache.get(this, id)?.let { loudnessGainDb(it) } ?: 0f
+            else scanLoudness(item)
+        }
+        if (g != normGainDb) {
+            normGainDb = g
+            gainProc.setGain(totalPreGainDb(), glideMs)
+            publish()
+        }
+    }
+
+    /** Measures the next song ahead of time so it starts at the right level. */
+    private fun prefetchNorm() {
+        if (fx("norm") == 0) return
+        val i = player.nextMediaItemIndex
+        if (i != C.INDEX_UNSET && i < player.mediaItemCount) scanLoudness(player.getMediaItemAt(i))
+    }
+
+    private fun scanLoudness(item: MediaItem?) {
+        val id = item?.mediaId ?: return
+        val uri = itemUri(item) ?: return
+        if (LoudnessCache.known(this, id) || !scanning.add(id)) return
+        scanThread.execute {
+            val l = try { LoudnessScanner.measure(applicationContext, uri) } catch (t: Throwable) { null }
+            LoudnessCache.put(applicationContext, id, l)
+            handler.post {
+                scanning.remove(id)
+                // a late result eases in over 1.5 s instead of jumping in the middle of the song
+                if (fx("norm") != 0 && player.currentMediaItem?.mediaId == id) updateNorm(1500)
+            }
+        }
+    }
 
     private fun handlePro(args: Bundle) {
         when (args.getString("op")) {
@@ -899,7 +978,7 @@ class PlaybackService : MediaLibraryService() {
                     if (player.isPlaying) handler.post(lockLyricsRun)
                 } else publishLockScreenLyric("")
             }
-            "norm" -> applyNorm()
+            "norm" -> { applyNorm(); updateNorm(400); prefetchNorm() }
             else -> applyFx()
         }
         publish()
@@ -960,7 +1039,9 @@ class PlaybackService : MediaLibraryService() {
 
     /** Sleep timer and equalizer state, shown by the app through the session extras. */
     private fun publish() {
+        gainProc.setGain(totalPreGainDb())
         val b = Bundle()
+        b.putFloat("fx_headroom", legacyHeadroomDb())
         b.putLong("sleep_end", sleepEnd)
         b.putBoolean("sleep_song", sleepAfterSong)
         b.putFloat("speed", player.playbackParameters.speed)
