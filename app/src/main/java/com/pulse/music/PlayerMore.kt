@@ -79,6 +79,7 @@ fun PlayerMoreSheet(
         containerColor = Color(0xFF1E1E1E),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        androidx.activity.compose.BackHandler { onDismiss() }
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             ToolRow(Icons.Filled.Speed, "Playback speed", speedText, speedOn) { vm.cycleSpeed() }
             ToolRow(Icons.Filled.Bedtime, "Sleep timer", if (sleepOn) "On" else "Off", sleepOn) { onDismiss(); onSleep() }

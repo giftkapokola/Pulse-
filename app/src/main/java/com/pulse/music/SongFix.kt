@@ -707,6 +707,7 @@ fun SongFixSheet(vm: PlayerVM, song: Song) {
         containerColor = Color(0xFF202020),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        androidx.activity.compose.BackHandler { SongFixHost.song = null }
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)

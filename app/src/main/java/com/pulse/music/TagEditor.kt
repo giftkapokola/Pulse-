@@ -315,6 +315,7 @@ fun TagEditorSheet(vm: PlayerVM, song: Song) {
         containerColor = AppCardAlt,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        androidx.activity.compose.BackHandler { if (!busy) close() }
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)

@@ -785,6 +785,7 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
             containerColor = AppCardAlt,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
+            androidx.activity.compose.BackHandler { open = false }
             Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Art(song.artUri, Modifier.size(56.dp))
@@ -839,6 +840,7 @@ private fun SortSheet(by: Int, asc: Boolean, onBy: (Int) -> Unit, onAsc: (Boolea
         containerColor = AppCardAlt,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        androidx.activity.compose.BackHandler { onClose() }
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Text(stringResource(R.string.sort_by), Modifier.padding(start = 22.dp, bottom = 4.dp), fontSize = 14.sp, color = Color.White.copy(alpha = 0.55f))
             for (i in 0..4) Option(stringResource(sortLabelRes(i)), by == i) { onBy(i) }
