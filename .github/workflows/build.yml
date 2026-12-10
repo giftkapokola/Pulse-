@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history and tags, so the release notes can list what changed since the last release
 
       # If the project is still inside a zip in the repo, unpack the newest zip.
       - name: Find the project
@@ -257,12 +259,32 @@ jobs:
           cp "${{ steps.proj.outputs.dir }}"/app/build/outputs/bundle/release/*.aab PulseMusic.aab
           ls -la PulseMusic.apk PulseMusic.aab
 
+      # Release notes, shown in the app under Settings > What's New (before people even update).
+      # Automatic: the commit messages since the previous release. To write your own text for a release,
+      # put a file named RELEASE_NOTES.md in the project folder; it is used instead (delete it afterwards).
+      - name: Prepare release notes
+        run: |
+          DIR="${{ steps.proj.outputs.dir }}"
+          if [ -f "$DIR/RELEASE_NOTES.md" ]; then
+            cp "$DIR/RELEASE_NOTES.md" notes.md
+          else
+            PREV=$(git describe --tags --abbrev=0 2>/dev/null || true)
+            if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-n 15"; fi
+            {
+              echo "## What's new"
+              git log $RANGE --no-merges --pretty='- %s' | grep -v -i -E '^- (add files via upload|update .*\.(kt|kts|yml|md)|delete .*|create .*|rename .*)$' | head -30 || true
+            } > notes.md
+            if [ "$(wc -l < notes.md)" -le 1 ]; then echo "- Improvements and bug fixes." >> notes.md; fi
+          fi
+          echo "---- release notes ----"; cat notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Pulse Music v1.0.${{ github.run_number }}
           prerelease: ${{ steps.key.outputs.own_key != 'true' }}
+          body_path: notes.md
           files: |
             PulseMusic.apk
             PulseMusic.aab
@@ -293,4 +315,5 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Pulse Music v1.0.${{ github.run_number }}
           prerelease: ${{ steps.key.outputs.own_key != 'true' }}
+          body_path: notes.md
           files: PulseMusic.apk
