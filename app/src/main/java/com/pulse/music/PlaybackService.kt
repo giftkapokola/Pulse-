@@ -289,7 +289,8 @@ class PlaybackService : MediaLibraryService() {
             this, player, handler, dataFactory, audioAttrs,
             { fx("xfade") },
             { sleepAfterSong || abA >= 0 || abB >= 0 },
-            { msg -> android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show() }
+            { msg -> android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show() },
+            tailEffects = { id -> buildTailEffects(id) }
         )
         if (fx("xfade") > 0) crossfader.start()
 
@@ -888,6 +889,49 @@ class PlaybackService : MediaLibraryService() {
             else -> applyFx()
         }
         publish()
+    }
+
+    /**
+     * The same sound effects as the main player, on the crossfade tail player's audio session. Without them
+     * the song that is fading out would suddenly play louder (no normalization, no limiter, no EQ).
+     */
+    private fun buildTailEffects(id: Int): List<android.media.audiofx.AudioEffect> {
+        val list = ArrayList<android.media.audiofx.AudioEffect>()
+        if (id == C.AUDIO_SESSION_ID_UNSET || id == 0) return list
+        try { if (fx("bass") > 0) { val e = BassBoost(0, id); e.setStrength(fx("bass").toShort()); e.enabled = true; list.add(e) } } catch (t: Throwable) { }
+        try { if (fx("virt") > 0) { val e = Virtualizer(0, id); e.setStrength(fx("virt").toShort()); e.enabled = true; list.add(e) } } catch (t: Throwable) { }
+        try { if (fx("loud") > 0) { val e = LoudnessEnhancer(id); e.setTargetGain(fx("loud")); e.enabled = true; list.add(e) } } catch (t: Throwable) { }
+        try { if (fx("reverb") > 0) { val e = PresetReverb(0, id); e.preset = fx("reverb").toShort(); e.enabled = true; list.add(e) } } catch (t: Throwable) { }
+        try {
+            if (eqOn && !proOn) {
+                val e = Equalizer(0, id)
+                val parts = prefs.getString("eq_levels", null)?.split(",")
+                if (parts != null && parts.size == e.numberOfBands.toInt()) {
+                    for (i in parts.indices) { val v = parts[i].toIntOrNull() ?: continue; e.setBandLevel(i.toShort(), v.toShort()) }
+                }
+                e.enabled = true
+                list.add(e)
+            }
+        } catch (t: Throwable) { }
+        try {
+            if (Build.VERSION.SDK_INT >= 28 && (fx("norm") != 0 || proOn)) {
+                val withEq = proOn
+                val cfg = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
+                    withEq, if (withEq) ProEq.SUB else 0, false, 0, false, 0, true
+                ).build()
+                val d = DynamicsProcessing(0, id, cfg)
+                if (withEq) {
+                    val sub = ProEq.expand(proGains)
+                    for (i in 0 until ProEq.SUB) d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, ProEq.SUB_EDGES[i], sub[i]))
+                }
+                d.setInputGainAllChannelsTo(totalInputGainDb())
+                d.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 120f, 20f, -1.5f, 0f))
+                d.enabled = true
+                list.add(d)
+            }
+        } catch (t: Throwable) { }
+        return list
     }
 
     private fun saveEqLevels() {

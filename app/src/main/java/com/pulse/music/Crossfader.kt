@@ -1,6 +1,7 @@
 package com.pulse.music
 
 import android.content.Context
+import android.media.audiofx.AudioEffect
 import android.os.Handler
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
@@ -37,9 +38,13 @@ class Crossfader(
     private val seconds: () -> Int,
     private val blocked: () -> Boolean,
     // diagnostics: short messages about what the crossfade is doing (shown as small toasts)
-    private val onNote: (String) -> Unit = {}
+    private val onNote: (String) -> Unit = {},
+    // builds the same sound effects (equalizer, normalization, limiter...) on the tail player's audio session,
+    // so the fading-out song is not louder than it was a moment before
+    private val tailEffects: (Int) -> List<AudioEffect> = { emptyList() }
 ) {
     private var tail: ExoPlayer? = null
+    private var tailFx: List<AudioEffect> = emptyList()
     private var tailItemId: String? = null
     private var fading = false
     private var fadeMs = 0L
@@ -72,10 +77,16 @@ class Crossfader(
         abort()
     }
 
-    private fun abort() {
+    private fun releaseTail() {
+        for (e in tailFx) { try { e.release() } catch (t: Throwable) { } }
+        tailFx = emptyList()
         try { tail?.release() } catch (t: Throwable) { }
         tail = null
         tailItemId = null
+    }
+
+    private fun abort() {
+        releaseTail()
         fading = false
         nextId = null
         try { main.volume = 1f } catch (t: Throwable) { }
@@ -93,11 +104,7 @@ class Crossfader(
         }
 
         // the song changed (skip, queue change) while the tail player was waiting
-        if (tail != null && tailItemId != id) {
-            try { tail?.release() } catch (t: Throwable) { }
-            tail = null
-            tailItemId = null
-        }
+        if (tail != null && tailItemId != id) releaseTail()
 
         // diagnostics: once per song, say why crossfade will not happen at the end of it
         if (main.isPlaying && id != null && reportedId != id) {
@@ -143,6 +150,7 @@ class Crossfader(
         p.setAudioAttributes(audioAttrs, false) // never take audio focus: the main player owns it
         p.volume = 1f
         p.playWhenReady = false
+        tailFx = try { tailEffects(p.audioSessionId) } catch (t: Throwable) { emptyList() }
         p.setMediaItem(item, (dur - len).coerceAtLeast(0L))
         p.prepare()
         tail = p
