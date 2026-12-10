@@ -69,7 +69,7 @@ object CloudSync {
             val remote = row?.getJSONObject("data")
             // no cloud row: never treat that as "everything was deleted"
             val base = if (remote != null && baseFile.exists()) JSONObject(baseFile.readText()) else null
-            val local = coversToCloud(ctx, token, uid, JSONObject(vm.exportBackup()))
+            val local = coversToCloud(ctx, token, uid, withSettings(ctx, JSONObject(vm.exportBackup())))
             val merged = CloudMerge.merge(base, local, remote)
             val saved = withContext(Dispatchers.IO) {
                 if (remote != null && CloudMerge.same(CloudMerge.merge(null, remote, null), merged)) true
@@ -84,7 +84,7 @@ object CloudSync {
             if (saved) {
                 // keep anything changed on this phone while the network was busy
                 val nowRaw = JSONObject(vm.exportBackup())
-                val now = coversToCloud(ctx, token, uid, nowRaw)
+                val now = coversToCloud(ctx, token, uid, withSettings(ctx, nowRaw))
                 val result = CloudMerge.merge(local, now, merged)
                 // a cover that could not be downloaded earlier is retried once per app run
                 val retry = !retriedCovers && hasCloudCovers(nowRaw)
@@ -92,6 +92,13 @@ object CloudSync {
                     retriedCovers = true
                     val restored = coversToLocal(ctx, token, uid, result)
                     check(vm.importBackup(CloudMerge.withLocalIds(restored, nowRaw).toString()))
+                    // settings from another phone: save them, then redraw with the new look right away
+                    // (language and list sorting take effect the next time the app opens)
+                    if (applySettings(ctx, result.optJSONObject("settings"))) {
+                        FontStore.load(ctx); ThemeMode.load(ctx); RowDensity.load(ctx)
+                        PersonalizeState.reload(ctx); vm.reloadSettings()
+                        try { PulseWidget.render(ctx) } catch (t: Throwable) { }
+                    }
                 }
                 baseFile.writeText(merged.toString())
                 sp(ctx).edit().putString("owner", uid).apply()
@@ -101,6 +108,53 @@ object CloudSync {
             }
         }
         return "Another phone is syncing. Try again."
+    }
+
+    // ---- display settings -----------------------------------------------------------------------
+    // Look and layout choices (theme, font, text size, player style, sorting, language ...). Only keys the person
+    // has actually set are sent, so a new phone's defaults never overwrite what is saved in the cloud.
+    // Sound and equalizer settings are NOT included: they stay on each phone.
+
+    private val intKeys = listOf("style", "sort_by", "widget_style")
+    private val boolKeys = listOf("sort_asc", "hide_nav", "player_auto_hide", "cover_header", "waveform")
+    private val floatKeys = listOf("lyrics_scale", "text_scale")
+    private val stringKeys = listOf("language", "style_name", "theme_id", "font_id", "player_style")
+
+    private fun withSettings(ctx: Context, data: JSONObject): JSONObject {
+        val out = JSONObject(data.toString())
+        val s = JSONObject()
+        val p = ctx.getSharedPreferences("pulse_prefs", Context.MODE_PRIVATE)
+        try {
+            for (k in intKeys) if (p.contains(k)) s.put(k, p.getInt(k, 0))
+            for (k in boolKeys) if (p.contains(k)) s.put(k, p.getBoolean(k, false))
+            for (k in floatKeys) if (p.contains(k)) s.put(k, Math.round(p.getFloat(k, 1f) * 100) / 100.0)
+            for (k in stringKeys) if (p.contains(k)) s.put(k, p.getString(k, "") ?: "")
+            val rows = ctx.getSharedPreferences("pulse_rows", Context.MODE_PRIVATE)
+            if (rows.contains("compact")) s.put("rows_compact", rows.getBoolean("compact", false))
+        } catch (t: ClassCastException) { }
+        out.put("settings", s)
+        return out
+    }
+
+    /** Writes the synced settings to this phone. Returns true when something changed (the caller then reloads the screens). */
+    private fun applySettings(ctx: Context, s: JSONObject?): Boolean {
+        if (s == null) return false
+        val p = ctx.getSharedPreferences("pulse_prefs", Context.MODE_PRIVATE)
+        val e = p.edit()
+        var changed = false
+        try {
+            for (k in intKeys) if (s.has(k)) { val v = s.optInt(k); if (!p.contains(k) || p.getInt(k, 0) != v) { e.putInt(k, v); changed = true } }
+            for (k in boolKeys) if (s.has(k)) { val v = s.optBoolean(k); if (!p.contains(k) || p.getBoolean(k, false) != v) { e.putBoolean(k, v); changed = true } }
+            for (k in floatKeys) if (s.has(k)) { val v = s.optDouble(k).toFloat(); if (!p.contains(k) || Math.abs(p.getFloat(k, 1f) - v) > 0.005f) { e.putFloat(k, v); changed = true } }
+            for (k in stringKeys) if (s.has(k)) { val v = s.optString(k); if (!p.contains(k) || p.getString(k, "") != v) { e.putString(k, v); changed = true } }
+            if (s.has("rows_compact")) {
+                val rows = ctx.getSharedPreferences("pulse_rows", Context.MODE_PRIVATE)
+                val v = s.optBoolean("rows_compact")
+                if (!rows.contains("compact") || rows.getBoolean("compact", false) != v) { rows.edit().putBoolean("compact", v).apply(); changed = true }
+            }
+        } catch (t: ClassCastException) { return false }
+        if (changed) e.apply()
+        return changed
     }
 
     // ---- lyrics ---------------------------------------------------------------------------------

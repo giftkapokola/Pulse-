@@ -7,7 +7,7 @@ import org.json.JSONObject
  * Three-way merge of the Backup JSON. [base] is what this phone had after its last successful sync
  * (null on the first sync), so a removal can be told apart from something never seen.
  * Playlists in the result carry song keys only; phone ids are added back by [withLocalIds].
- * Sound settings are not synced: they stay per phone.
+ * Display settings sync (see CloudSync); sound and equalizer settings are not synced: they stay per phone.
  */
 object CloudMerge {
 
@@ -18,6 +18,8 @@ object CloudMerge {
             out.put(name, map(base?.optJSONObject(name), local.optJSONObject(name), r.optJSONObject(name)))
         for (name in listOf("counts", "days"))
             out.put(name, totals(base?.optJSONObject(name), local.optJSONObject(name), r.optJSONObject(name)))
+        // display settings: one value per key; only keys the person actually changed are present, so a fresh phone's defaults never overwrite the cloud
+        out.put("settings", map(base?.optJSONObject("settings"), local.optJSONObject("settings"), r.optJSONObject("settings")))
         out.put("favs", JSONArray(list(strings(base, "favs"), strings(local, "favs"), strings(r, "favs"))))
         out.put("history", JSONArray(list(strings(base, "history"), strings(local, "history"), strings(r, "history")).take(60)))
         for (name in listOf("themes_diy", "rule_playlists"))

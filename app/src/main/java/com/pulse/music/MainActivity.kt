@@ -72,7 +72,12 @@ class MainActivity : ComponentActivity() {
         val model = vm
         lifecycleScope.launch {
             androidx.compose.runtime.snapshotFlow {
-                listOf(model.loaded, model.playlists, model.favorites, model.playCounts, model.history, model.ruleLists, SupabaseAuth.signedIn)
+                listOf(
+                    model.loaded, model.playlists, model.favorites, model.playCounts, model.history, model.ruleLists, SupabaseAuth.signedIn,
+                    // display settings: a change here is synced too
+                    ThemeMode.current, FontStore.current, FontStore.scale, RowDensity.compact, model.style, model.hideNav,
+                    model.playerAutoHide, model.coverHeader, PersonalizeState.playerStyle, PersonalizeState.waveform, PersonalizeState.widgetStyle
+                )
             }.collectLatest {
                 delay(20_000)
                 CloudSync.sync(applicationContext, vm)

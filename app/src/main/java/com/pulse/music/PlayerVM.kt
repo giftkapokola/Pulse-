@@ -200,6 +200,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var playerAutoHide by mutableStateOf(prefs.playerAutoHide); private set
     fun choosePlayerAutoHide(on: Boolean) { playerAutoHide = on; prefs.playerAutoHide = on }
 
+    /** Re-reads the display settings from the phone after they were changed by a sync. */
+    fun reloadSettings() {
+        coverHeader = prefs.coverHeader
+        hideNav = prefs.hideNav
+        playerAutoHide = prefs.playerAutoHide
+        style = resolveStyle()
+    }
+
     // equalizer presets the user saved (name + one level per band)
     var customPresets by mutableStateOf(loadCustomPresets()); private set
 

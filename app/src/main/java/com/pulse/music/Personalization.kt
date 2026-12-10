@@ -98,6 +98,9 @@ object PersonalizeState {
     var widgetStyle by mutableIntStateOf(0); private set
     private var loaded = false
 
+    /** Reads the saved choices again (after a sync brought new ones). */
+    fun reload(ctx: Context) { loaded = false; ensure(ctx) }
+
     fun ensure(ctx: Context) {
         if (loaded) return
         loaded = true
