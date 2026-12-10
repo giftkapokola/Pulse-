@@ -289,8 +289,22 @@ class PlaybackService : MediaLibraryService() {
             this, player, handler, dataFactory, audioAttrs,
             { fx("xfade") },
             { sleepAfterSong || abA >= 0 || abB >= 0 },
-            { msg -> android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show() },
-            tailEffects = { id -> buildTailEffects(id) }
+            tailEffects = { id -> buildTailEffects(id) },
+            tailRenderers = {
+                // the fading-out song gets the vocal reducer too (only when it is switched on)
+                if (fx("vocal") <= 0) null else {
+                    val vr = VocalReducer().also { it.strength = fx("vocal") / 100f }
+                    object : androidx.media3.exoplayer.DefaultRenderersFactory(applicationContext) {
+                        override fun buildAudioSink(
+                            context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+                        ): androidx.media3.exoplayer.audio.AudioSink =
+                            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                                .setEnableFloatOutput(enableFloatOutput)
+                                .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(vr))
+                                .build()
+                    }.setEnableAudioFloatOutput(true)
+                }
+            }
         )
         if (fx("xfade") > 0) crossfader.start()
 
