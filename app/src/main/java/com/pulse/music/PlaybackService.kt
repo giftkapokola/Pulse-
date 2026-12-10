@@ -94,26 +94,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var audioAttrs: AudioAttributes
     private fun fx(key: String, def: Int = 0) = prefs.getInt("fx_$key", def)
 
-    /** Crossfade: the end of a song fades out and the next one fades in. */
-    private val fadeRun = object : Runnable {
-        override fun run() {
-            val sec = fx("xfade")
-            if (sec <= 0) { player.volume = 1f; return }
-            if (player.isPlaying) {
-                val dur = player.duration
-                val pos = player.currentPosition
-                var vol = 1f
-                if (dur != C.TIME_UNSET && dur > 0) {
-                    val fade = minOf(sec * 500L, dur / 3).coerceAtLeast(300L)
-                    val fin = (pos.toFloat() / fade).coerceIn(0f, 1f)
-                    val fout = ((dur - pos).toFloat() / fade).coerceIn(0f, 1f)
-                    vol = minOf(fin, fout)
-                }
-                player.volume = vol
-            }
-            handler.postDelayed(this, 100L)
-        }
-    }
+    private lateinit var crossfader: Crossfader
 
     // ---- A-B loop: repeats the part of the song between two points --------------------------------
     private var abA = -1L
@@ -304,7 +285,13 @@ class PlaybackService : MediaLibraryService() {
             .build()
         player.setSkipSilenceEnabled(fx("skip") == 1)
         player.setPlaybackSpeed(prefs.getFloat("speed", 1f))
-        if (fx("xfade") > 0) handler.post(fadeRun)
+        crossfader = Crossfader(
+            this, player, handler, dataFactory, audioAttrs,
+            { fx("xfade") },
+            { sleepAfterSong || abA >= 0 || abB >= 0 },
+            { msg -> android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show() }
+        )
+        if (fx("xfade") > 0) crossfader.start()
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -481,6 +468,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         try { (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(devCallback) } catch (t: Throwable) { }
         try { favPrefs.unregisterOnSharedPreferenceChangeListener(favListener) } catch (t: Throwable) { }
+        try { crossfader.stop() } catch (t: Throwable) { }
         handler.removeCallbacksAndMessages(null)
         if (queueDirty) writeQueue(snapshotQueue()) // flush a pending change before the player goes away
         ioThread.shutdown()
@@ -878,17 +866,14 @@ class PlaybackService : MediaLibraryService() {
             "xfade" -> {
                 // crossfade and gapless are opposites: a fade always dips the volume at the song change
                 prefs.edit().putInt("fx_gapless", if (value > 0) 0 else 1).apply()
-                handler.removeCallbacks(fadeRun)
-                if (value > 0) handler.post(fadeRun) else player.volume = 1f
+                if (value > 0) crossfader.start() else crossfader.stop()
             }
             "gapless" -> if (value == 1) {
                 prefs.edit().putInt("fx_xfade", 0).apply()
-                handler.removeCallbacks(fadeRun)
-                player.volume = 1f
+                crossfader.stop()
             } else if (fx("xfade") == 0) {
                 prefs.edit().putInt("fx_xfade", 3).apply()
-                handler.removeCallbacks(fadeRun)
-                handler.post(fadeRun)
+                crossfader.start()
             }
             "lock_btn" -> refreshLayout()
             "lock_lyrics" -> {
