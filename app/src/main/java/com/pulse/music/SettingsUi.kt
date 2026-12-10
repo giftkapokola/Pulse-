@@ -1,5 +1,13 @@
 package com.pulse.music
 
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -217,6 +225,12 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
     val version = versionName(ctx)
     var buildInfo by remember { mutableStateOf(false) }
     val glow = Color(0xFF9B5CFF)
+    // Privacy Policy / Terms open here, inside the app, showing the same page as the website.
+    var web by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    web?.let { (t, u) ->
+        WebPage(t, u) { web = null }
+        return
+    }
 
     SetScaffold(
         "About Pulse", onBack
@@ -260,8 +274,8 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
         SetDivider()
 
         SetHeader("Legal")
-        SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser) { openUrl(ctx, PULSE_PRIVACY_URL) }
-        SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description) { openUrl(ctx, PULSE_TERMS_URL) }
+        SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser) { web = "Privacy Policy" to PULSE_PRIVACY_URL }
+        SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description) { web = "Terms & Conditions" to PULSE_TERMS_URL }
         SetRow("Copyright Notice", "Intellectual property and content rights.", Icons.Outlined.Copyright) { onOpen(PAGE_COPYRIGHT) }
         SetRow("Licenses & Legal Information", "Legal notices and third-party licenses.", Icons.Outlined.Gavel) { onOpen(PAGE_LEGAL) }
         SetDivider()
@@ -325,16 +339,9 @@ private fun InfoPage(
     }
 }
 
+/** About Pulse: the full text of assets/about-pulse, shown like the font licenses. */
 @Composable
-fun AboutInfoPage(onBack: () -> Unit) = InfoPage(
-    "About Pulse", onBack, listOf(
-        "" to "Pulse Music is an offline music player for Android. It plays the songs that are already on your phone, with no account needed.",
-        "Your music, in one place" to "Browse songs, albums, artists, genres and playlists, search your library, and keep playing with the screen off from the notification, the lock screen, Bluetooth and headset buttons.",
-        "Made for listening" to "Equalizer and sound effects, crossfade and gapless playback, a sleep timer, synced lyrics, Pulse Replay and listening stats, and a player you can style your own way.",
-        "Your data" to "Your music, playlists and listening history stay on your phone. Signing in with Google and Google Drive backup are optional.",
-        "Contact" to "Questions or ideas? Open Settings > About & Support > Help & Feedback, or email $FEEDBACK_EMAIL."
-    )
-)
+fun AboutInfoPage(onBack: () -> Unit) = TextFilePage("About Pulse", "about-pulse", monospace = false, onBack = onBack)
 
 @Composable
 fun WhatsNewPage(onBack: () -> Unit) {
@@ -405,23 +412,105 @@ fun OpenSourcePage(onBack: () -> Unit) {
 /** Shows assets/font-licenses: the copyright notice and SIL Open Font License text for each bundled font. */
 @Composable
 private fun FontLicensesPage(onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val text = remember {
-        try {
-            ctx.assets.open("font-licenses").bufferedReader().use { it.readText() }
-        } catch (t: Throwable) {
-            "The font license file could not be opened."
-        }
-    }
     // Back goes to Open Source Licenses, not all the way out of About.
     BackHandler(onBack = onBack)
-    SetScaffold("Font licenses", onBack) {
+    TextFilePage("Font licenses", "font-licenses", monospace = true, onBack = onBack)
+}
+
+/** A full-text page that shows a text file from app/src/main/assets. */
+@Composable
+private fun TextFilePage(title: String, asset: String, monospace: Boolean, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember(asset) {
+        try {
+            ctx.assets.open(asset).bufferedReader().use { it.readText() }
+        } catch (t: Throwable) {
+            "This page could not be opened."
+        }
+    }
+    SetScaffold(title, onBack) {
         SelectionContainer {
             Text(
-                text, Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.8f)
+                text, Modifier.padding(horizontal = if (monospace) 20.dp else 28.dp, vertical = 14.dp),
+                fontSize = if (monospace) 12.sp else 15.sp,
+                lineHeight = if (monospace) 17.sp else 22.sp,
+                fontFamily = if (monospace) FontFamily.Monospace else null,
+                color = Color.White.copy(alpha = if (monospace) 0.8f else 0.85f)
             )
+        }
+    }
+}
+
+/**
+ * Shows a page of the Pulse website inside the app (Privacy Policy, Terms), so the app always shows
+ * exactly what the website says. Links to other sites and email links open outside the app.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebPage(title: String, url: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val host = remember(url) { Uri.parse(url).host ?: "" }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    // Back steps back inside the page first, then closes it.
+    BackHandler { val w = webView; if (w != null && w.canGoBack()) w.goBack() else onBack() }
+
+    Column(Modifier.fillMaxSize().background(AppBg).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Text(title, Modifier.weight(1f).padding(start = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            IconButton(onClick = { openUrl(ctx, url) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in browser", tint = Color.White) }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = SetLine)
+        Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { c ->
+                    WebView(c).apply {
+                        setBackgroundColor(android.graphics.Color.parseColor("#121212"))
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val u = request.url
+                                val web = u.scheme == "https" || u.scheme == "http"
+                                // the page's own site (and its redirects) stay inside; anything else opens outside
+                                val same = web && (u.host == host || request.isRedirect)
+                                if (!same) openUrl(c, u.toString())
+                                return !same
+                            }
+                            override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) { loading = true; failed = false }
+                            override fun onPageFinished(view: WebView, u: String?) { loading = false }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                if (request.isForMainFrame) { failed = true; loading = false }
+                            }
+                        }
+                        loadUrl(url)
+                        webView = this
+                    }
+                },
+                onRelease = { it.destroy() }
+            )
+            if (loading && !failed) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            }
+            if (failed) {
+                Column(
+                    Modifier.fillMaxSize().background(AppBg).padding(32.dp),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("Could not load this page", fontSize = 18.sp, color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Connect to the internet and try again. This page is the same as the one on our website.",
+                        fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = SetGrey
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    TextButton(onClick = { failed = false; loading = true; webView?.reload() }) { Text("Try again") }
+                }
+            }
         }
     }
 }
@@ -439,11 +528,15 @@ fun CopyrightPage(onBack: () -> Unit) = InfoPage(
 
 @Composable
 fun LegalInfoPage(onBack: () -> Unit) {
-    val ctx = LocalContext.current
+    var web by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    web?.let { (t, u) ->
+        WebPage(t, u) { web = null }
+        return
+    }
     SetScaffold("Licenses & Legal Information", onBack) {
         Column(Modifier.padding(top = 8.dp)) {
-            SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser, external = true) { openUrl(ctx, PULSE_PRIVACY_URL) }
-            SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description, external = true) { openUrl(ctx, PULSE_TERMS_URL) }
+            SetRow("Privacy Policy", "How we collect, use and protect information.", Icons.Outlined.VerifiedUser) { web = "Privacy Policy" to PULSE_PRIVACY_URL }
+            SetRow("Terms & Conditions", "Rules and conditions for using Pulse.", Icons.Outlined.Description) { web = "Terms & Conditions" to PULSE_TERMS_URL }
         }
         Column(Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) {
             Spacer(Modifier.height(14.dp))
