@@ -105,6 +105,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -422,12 +423,17 @@ fun Shell(vm: PlayerVM) {
         if (ascending) sorted else sorted.reversed()
     }
 
+    // On the home tabs the mini player floats over the list (like Muso); other screens keep it in the bottom bar.
+    val homeScreen = !showMe && !searching && detail == null
+    val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val miniInset = if (homeScreen) navBottom + (if (vm.current != null) 64.dp else 0.dp) else 0.dp
+
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = AppBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Column(Modifier.navigationBarsPadding()) {
+                if (!homeScreen) Column(Modifier.navigationBarsPadding()) {
                     if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
                 }
             }
@@ -524,9 +530,10 @@ fun Shell(vm: PlayerVM) {
                         )
                     } else {
                         // swipe left / right: the pages slide with your finger
+                        androidx.compose.runtime.CompositionLocalProvider(LocalMiniInset provides miniInset) {
                         HorizontalPager(pagerState, Modifier.fillMaxSize()) { page ->
                             when (TAB_ORDER[page]) {
-                                9 -> VideosTab(vm, q)
+                                9 -> Box(Modifier.padding(bottom = miniInset)) { VideosTab(vm, q) }
                                 0 -> ForYouTab(vm, onAdd = { pickSong = it })
                                 1 -> SongsTab(vm, visibleSongs, songsState, onAdd = { pickSong = it })
                                 2 -> AlbumsTab(vm, q) { detailKind = 0; detailKey = it.toString() }
@@ -534,14 +541,21 @@ fun Shell(vm: PlayerVM) {
                                 4 -> PlaylistsTab(vm, { detailKind = 5; detailKey = it }, { detailKind = 6; detailKey = it }) { detailKind = 2; detailKey = it }
                                 5 -> FoldersTab(vm, q) { detailKind = 3; detailKey = it }
                                 6 -> GenresTab(vm, q) { detailKind = 4; detailKey = it }
-                                7 -> QuotesNovaTab()
-                                else -> DrivePage(vm)
+                                7 -> Box(Modifier.padding(bottom = miniInset)) { QuotesNovaTab() }
+                                else -> Box(Modifier.padding(bottom = miniInset)) { DrivePage(vm) }
                             }
+                        }
                         }
                     }
                 }
                 }
                 }
+            }
+        }
+
+        if (homeScreen && vm.current != null) {
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+                MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
             }
         }
 
@@ -1027,7 +1041,7 @@ private fun ForYouTab(vm: PlayerVM, onAdd: (Song) -> Unit) {
     // last added: the next newest songs as a list
     val lastAdded = remember(newest) { newest.take(30) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = miniListPad(16.dp)) {
         if (favs.isNotEmpty()) item { Shelf("Favorites", favs) { vm.play(favs, it) } }
         if (recentlyPlayed.isNotEmpty()) item { Shelf("Recently played", recentlyPlayed) { vm.play(recentlyPlayed, it) } }
         if (mostPlayed.isNotEmpty()) item { Shelf("Most played", mostPlayed) { vm.play(mostPlayed, it) } }
@@ -1072,7 +1086,7 @@ fun SongsTab(vm: PlayerVM, list: List<Song>, state: LazyListState, onAdd: (Song)
         }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = state) {
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = miniListPad()) {
             itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
                 SongRow(s, s.id.toString() == currentId, menuFor(vm, s, onAdd)) { vm.play(list, i) }
             }
@@ -1154,7 +1168,7 @@ private fun Modifier.onHeightChanged(onHeight: (Int) -> Unit): Modifier =
 @Composable
 fun AlbumsTab(vm: PlayerVM, q: String, onOpen: (Long) -> Unit) {
     val list = if (q.isEmpty()) vm.albums else vm.albums.filter { it.name.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 12.dp, 12.dp, 12.dp + LocalMiniInset.current)) {
         items(list, key = { it.id }) { a ->
             Column(Modifier.padding(6.dp).clickable { onOpen(a.id) }) {
                 Art(a.songs.first().artUri, Modifier.fillMaxWidth().aspectRatio(1f), 12.dp)
@@ -1169,7 +1183,7 @@ fun AlbumsTab(vm: PlayerVM, q: String, onOpen: (Long) -> Unit) {
 @Composable
 fun ArtistsTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
     val list = if (q.isEmpty()) vm.artists else vm.artists.filter { it.name.lowercase().contains(q) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = miniListPad()) {
         items(list, key = { it.name }) { a ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(a.name) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
@@ -1205,7 +1219,7 @@ fun GenresTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
         Text(stringResource(R.string.t_no_genres), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = miniListPad()) {
         items(list, key = { it.name }) { g ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(g.name) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.LibraryMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
@@ -1223,7 +1237,7 @@ fun GenresTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
 fun FoldersTab(vm: PlayerVM, q: String, onOpen: (String) -> Unit) {
     val all = remember(vm.songs) { vm.folders }
     val list = if (q.isEmpty()) all else all.filter { it.path.lowercase().contains(q) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = miniListPad()) {
         items(list, key = { it.path }) { f ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(f.path) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.LibraryMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
@@ -1249,7 +1263,7 @@ fun PlaylistsTab(vm: PlayerVM, onOpenSmart: (String) -> Unit, onOpenRule: (Strin
         if (vm.playlists.isEmpty() && vm.ruleLists.isEmpty()) {
             Text(stringResource(R.string.no_playlists), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = miniListPad()) {
             items(SmartLists.names, key = { "smart:" + it }) { n ->
                 Row(Modifier.fillMaxWidth().clickable { onOpenSmart(n) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.LibraryMusic, null, tint = PulsePink, modifier = Modifier.size(32.dp))
@@ -1494,6 +1508,12 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
         }
     }
 }
+
+// Space the home lists leave at the bottom so the floating mini player never hides the last song.
+val LocalMiniInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
+@Composable
+fun miniListPad(extra: Dp = 0.dp) = androidx.compose.foundation.layout.PaddingValues(bottom = LocalMiniInset.current + extra)
 
 // ---- mini player --------------------------------------------------------------------------------------
 
