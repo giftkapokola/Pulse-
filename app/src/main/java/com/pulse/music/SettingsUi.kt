@@ -85,9 +85,9 @@ import androidx.compose.ui.unit.sp
 // The font is not set here, so the font picked in Settings > Font applies to all of it.
 // =====================================================================================================
 
-internal const val PULSE_SITE = "https://www.quotesnova.com/page/pulse"
-internal const val PULSE_PRIVACY_URL = "https://privacy.pulsemusic.quotesnova.com"
-internal const val PULSE_TERMS_URL = "https://terms.pulsemusic.quotesnova.com"
+internal const val PULSE_SITE = "https://music.quotesnova.com"
+internal const val PULSE_PRIVACY_URL = "https://music.quotesnova.com/privacy"
+internal const val PULSE_TERMS_URL = "https://music.quotesnova.com/terms"
 
 private val SetGrey = Color.White.copy(alpha = 0.6f)
 private val SetLine = Color.White.copy(alpha = 0.12f)
