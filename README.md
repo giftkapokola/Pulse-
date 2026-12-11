@@ -54,7 +54,7 @@ Each build uses the run number as `versionCode`, so newer builds always count as
 
 ## Change the name or package
 - App name: `app/src/main/res/values/strings.xml`
-- Package: `applicationId` and `namespace` in `app/build.gradle.kts`, and the `package` lines and folder `app/src/main/java/com/pulse/music`.
+- Package: `applicationId` and `namespace` in `app/build.gradle.kts`, and the `package` lines and folder `app/src/main/java/com/giftkapokola/pulsemusic`.
 
 ## Notes
 - It lists files the phone marks as music and that are 10 seconds or longer (ringtones and voice notes are skipped).

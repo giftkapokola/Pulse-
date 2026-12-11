@@ -38,7 +38,7 @@ jobs:
       - name: Apply updated source files
         run: |
           DIR="${{ steps.proj.outputs.dir }}"
-          DEST="$DIR/app/src/main/java/com/pulse/music"
+          DEST="$DIR/app/src/main/java/com/giftkapokola/pulsemusic"
           for f in Ui.kt Me.kt ExtraScreens.kt PlaybackService.kt PlayerVM.kt Store.kt MainActivity.kt Lyrics.kt Library.kt SongFix.kt PulseWidget.kt Theme.kt Themes.kt Splash.kt QuotesNova.kt QuoteExtras.kt Features.kt; do
             SRC="$(find . -name "$f" -not -path './.git/*' -not -path './PulseMusic/*' -not -path "$DEST/*" | head -1)"
             if [ -n "$SRC" ]; then

@@ -10,7 +10,7 @@ kotlin {
 }
 
 android {
-    namespace = "com.pulse.music"
+    namespace = "com.giftkapokola.pulsemusic"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -18,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.pulse.music"
+        applicationId = "com.giftkapokola.pulsemusic"
         minSdk = 26
         targetSdk = 37
         // every GitHub build gets a higher number, so a new APK installs over the old one

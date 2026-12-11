@@ -1,4 +1,4 @@
-package com.pulse.music
+package com.giftkapokola.pulsemusic
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
