@@ -325,6 +325,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 sync(c, true)
                 extras = c.sessionExtras
                 pendingOpen?.let { playExternal(it) }
+                tryShortcut()
             } catch (t: Throwable) {
                 // the service could not be reached; the library still shows
             }
@@ -400,6 +401,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
                 albums = Library.albums(list)
                 artists = Library.artists(list)
                 loaded = true
+                tryShortcut()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -565,6 +567,33 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (c.mediaItemCount == 0) { play(listOf(song), 0); return }
         c.addMediaItem(song.toMediaItem())
         toast("Added to queue")
+    }
+
+    // ---- app icon shortcuts ----------------------------------------------------------------------
+    // A shortcut can arrive before the library has loaded or the player has connected, so it waits here.
+    private var pendingShortcut: String? = null
+
+    fun queueShortcut(action: String) { pendingShortcut = action; tryShortcut() }
+
+    private fun tryShortcut() {
+        val a = pendingShortcut ?: return
+        val c = controller ?: return
+        if (!loaded) return
+        pendingShortcut = null
+        when (a) {
+            AppShortcuts.SHUFFLE_ALL -> shuffleAll(songs)
+            AppShortcuts.SHUFFLE_FAVORITES -> {
+                val f = favoriteSongs
+                if (f.isEmpty()) toast("No favorites yet") else shuffleAll(f)
+            }
+            AppShortcuts.RESUME -> {
+                if (c.mediaItemCount == 0) shuffleAll(songs)
+                else if (!c.isPlaying) {
+                    if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                    c.play()
+                }
+            }
+        }
     }
 
     fun togglePlay() {

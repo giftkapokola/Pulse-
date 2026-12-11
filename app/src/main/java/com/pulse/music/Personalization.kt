@@ -172,6 +172,8 @@ fun setAppIcon(ctx: Context, id: String) {
             pm.setComponentEnabledSetting(aliasName(ctx, o), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         }
     } catch (t: Throwable) { /* ignore */ }
+    // shortcuts belong to the enabled launcher icon, so publish them again
+    AppShortcuts.publish(ctx)
 }
 
 // ---- player artwork styles and waveform ----------------------------------------------------------------

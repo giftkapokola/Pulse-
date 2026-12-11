@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         FontStore.load(this)
         ThemeMode.load(this)
+        AccentMode.load(this)
         RowDensity.load(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleOpenIntent(intent)
+        AppShortcuts.publish(this)
         NewSongNotifier.schedule(this)
         // Cloud sync: shortly after opening, and 20 seconds after the last library change
         // create the view model BEFORE snapshotFlow: state first created inside it cannot be read later
@@ -98,7 +100,15 @@ class MainActivity : ComponentActivity() {
 
     /** "Open with Pulse" from a file manager, browser, chat app... */
     private fun handleOpenIntent(i: android.content.Intent?) {
-        if (i == null || i.action != android.content.Intent.ACTION_VIEW) return
+        if (i == null) return
+        // long-press app icon shortcuts (see Shortcuts.kt)
+        val act = i.action
+        if (act != null && act in AppShortcuts.ACTIONS) {
+            i.action = null // handled: a rotation must not start it again
+            vm.queueShortcut(act)
+            return
+        }
+        if (act != android.content.Intent.ACTION_VIEW) return
         val uri = i.data ?: return
         i.action = null // handled: a rotation must not start it again
         vm.playExternal(uri)
@@ -116,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AccentMode.refresh(this) // the wallpaper may have changed while the app was away
         NewSongNotifier.appVisible = true
         // pick up songs added while the app was away
         if (hasAudioPermission(this)) { vm.refresh(); NewSongNotifier.schedule(this) }

@@ -15,7 +15,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 
-val PulsePink = Color(0xFFFF2D78)
+/** The built-in accent. The live accent is [PulsePink], which follows the wallpaper when "Match wallpaper colors" is on. */
+val PulsePinkBase = Color(0xFFFF2D78)
+
+/** The accent used across the app. Reads state, so screens redraw when it changes. */
+val PulsePink: Color get() = AccentMode.accent
 
 // The font is chosen in Me > Font (see Fonts.kt). Inter is the default.
 
@@ -38,10 +42,10 @@ private fun Typography.withFont(f: FontFamily) = copy(
 )
 
 private fun pulseScheme(l: DarkLook) = darkColorScheme(
-    primary = PulsePink,
+    primary = AccentMode.accent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF5A1033),
-    onPrimaryContainer = Color(0xFFFFD9E4),
+    primaryContainer = AccentMode.container,
+    onPrimaryContainer = AccentMode.onContainer,
     secondary = Color(0xFFB0B0B0),
     secondaryContainer = Color(0xFF222222),
     onSecondaryContainer = Color(0xFFBBBBBB),

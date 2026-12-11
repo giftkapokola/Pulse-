@@ -61,6 +61,9 @@ class Prefs(ctx: Context) {
     var language: String
         get() = sp.getString("language", "") ?: ""
         set(v) { sp.edit().putString("language", v).apply() }
+    var dynamicColor: Boolean
+        get() = sp.getBoolean("dynamic_color", false)
+        set(v) { sp.edit().putBoolean("dynamic_color", v).apply() }
     var hideNav: Boolean
         get() = sp.getBoolean("hide_nav", false)
         set(v) { sp.edit().putBoolean("hide_nav", v).apply() }

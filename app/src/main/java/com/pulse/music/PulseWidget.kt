@@ -25,6 +25,7 @@ class PulseWidget : AppWidgetProvider() {
             ctx.getSharedPreferences(SP, Context.MODE_PRIVATE).edit()
                 .putString("title", title).putString("artist", artist).putBoolean("playing", playing).apply()
             render(ctx)
+            PulseTile.refresh()
         }
 
         fun render(ctx: Context) {

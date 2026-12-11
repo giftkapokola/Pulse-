@@ -78,6 +78,17 @@ val AppCardAlt: Color get() = ThemeMode.look.cardAlt
 fun AppearancePage(vm: PlayerVM, onBack: () -> Unit) {
     val ctx = LocalContext.current
     PageFrame(vm, "Dark theme", onBack) {
+        if (AccentMode.supported) {
+            PageCard {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Match wallpaper colors", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Highlights, buttons and selected items follow the colors of your wallpaper. Backgrounds stay as chosen below.", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                    }
+                    androidx.compose.material3.Switch(checked = AccentMode.dynamic, onCheckedChange = { AccentMode.set(ctx, it) })
+                }
+            }
+        }
         PageCard {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
