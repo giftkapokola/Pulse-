@@ -2,6 +2,16 @@ package com.pulse.music
 
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.ui.layout.onSizeChanged
@@ -105,8 +115,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -426,8 +434,9 @@ fun Shell(vm: PlayerVM) {
 
     // On the home tabs the mini player floats over the list (like Muso); other screens keep it in the bottom bar.
     val homeScreen = !showMe && !searching && detail == null
-    val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val miniInset = if (homeScreen) navBottom + (if (vm.current != null) 64.dp else 0.dp) else 0.dp
+    // the floating mini player reports its own height (nav bar included), and the lists leave exactly that much room
+    var miniPx by remember { mutableIntStateOf(0) }
+    val miniInset = if (homeScreen) with(androidx.compose.ui.platform.LocalDensity.current) { miniPx.toDp() } else 0.dp
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -554,9 +563,9 @@ fun Shell(vm: PlayerVM) {
             }
         }
 
-        if (homeScreen && vm.current != null) {
-            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
-                MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
+        if (homeScreen) {
+            Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { miniPx = it.height }.navigationBarsPadding()) {
+                if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
             }
         }
 
@@ -723,16 +732,26 @@ private fun SongDetailsDialog(vm: PlayerVM, song: Song, onDone: () -> Unit) {
     )
 }
 
-private fun menuIcon(index: Int) = when (index) {
-    0 -> Icons.Filled.SkipNext
-    1 -> Icons.AutoMirrored.Filled.QueueMusic
-    2 -> Icons.Filled.Add
-    3 -> Icons.Filled.Edit
-    4 -> Icons.Filled.Favorite
-    5 -> Icons.Filled.Info
-    6 -> Icons.Filled.Share
-    7 -> Icons.Filled.Notifications
-    else -> Icons.Filled.Delete
+// Song menu: thin outlined icons, one per action, in groups separated by a divider (like Muso).
+// Entries 0..8 come from menuFor(): play next, queue, playlist, edit, edit tags, favourite, details, share, ringtone.
+private fun menuIcon(index: Int, label: String) = when (index) {
+    0 -> Icons.Outlined.SkipNext
+    1 -> Icons.AutoMirrored.Outlined.QueueMusic
+    2 -> Icons.Outlined.AddBox
+    3 -> Icons.Outlined.Edit
+    4 -> Icons.Outlined.EditNote
+    5 -> if (label.startsWith("Remove")) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+    6 -> Icons.Outlined.Info
+    7 -> Icons.Outlined.Share
+    8 -> Icons.Outlined.NotificationsNone
+    else -> if (label.contains("remove", true) || label.contains("delete", true)) Icons.Outlined.Delete else Icons.Outlined.MoreHoriz
+}
+
+private fun menuGroup(index: Int) = when (index) {
+    0, 1, 2, 5 -> 0
+    3, 4 -> 1
+    6, 7, 8 -> 2
+    else -> 3
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -803,7 +822,7 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             androidx.activity.compose.BackHandler { open = false }
-            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Art(song.artUri, Modifier.size(56.dp))
                     Spacer(Modifier.width(16.dp))
@@ -814,14 +833,20 @@ fun SongRow(song: Song, current: Boolean, menu: List<Pair<String, () -> Unit>>, 
                     }
                 }
                 HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.1f))
-                menu.forEachIndexed { idx, m ->
+                var lastGroup = -1
+                menu.mapIndexed { idx, m -> Triple(idx, menuGroup(idx), m) }.sortedBy { it.second }.forEach { (idx, group, m) ->
+                    if (lastGroup != -1 && group != lastGroup) {
+                        HorizontalDivider(Modifier.padding(start = 22.dp, top = 6.dp, bottom = 6.dp), color = Color.White.copy(alpha = 0.1f))
+                    }
+                    lastGroup = group
                     Row(
-                        Modifier.fillMaxWidth().clickable { open = false; m.second() }.padding(horizontal = 22.dp, vertical = 15.dp),
+                        Modifier.fillMaxWidth().clickable { open = false; m.second() }.padding(horizontal = 22.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(menuIcon(idx), null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(24.dp))
+                        val liked = idx == 5 && m.first.startsWith("Remove")
+                        Icon(menuIcon(idx, m.first), null, tint = if (liked) PulsePink else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(18.dp))
-                        Text(m.first, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        Text(m.first, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
