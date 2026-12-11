@@ -80,6 +80,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
@@ -1500,40 +1502,53 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
 fun MiniPlayer(vm: PlayerVM, onOpen: () -> Unit, onQueue: () -> Unit) {
     val item = vm.current ?: return
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
             .clip(CircleShape).background(Color(0xFF1E1E1E)).clickable(onClick = onOpen)
-            .padding(start = 5.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 2.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Vinyl record: black disc with grooves, the cover as its label and a spindle hole; it turns while playing.
         val spin = rememberInfiniteTransition(label = "disc")
         val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "a")
         Box(
-            Modifier.size(52.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF0B0B0B))
+            Modifier.size(44.dp).rotate(if (vm.isPlaying) angle else 0f).clip(CircleShape).background(Color(0xFF0B0B0B))
                 .vinylGrooves(),
             contentAlignment = Alignment.Center
         ) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
+            Box(Modifier.size(20.dp).clip(CircleShape).background(PulsePink), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
             }
         }
         Spacer(Modifier.width(12.dp))
         Text(
             item.titleText + " - " + item.artistText,
-            modifier = Modifier.weight(1f).basicMarquee(), maxLines = 1,
-            fontSize = 15.sp, color = Color.White
+            modifier = Modifier.weight(1f)
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    // fade the text out at the right edge, like Muso
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(Color.Black, Color.Transparent),
+                            startX = size.width - 24.dp.toPx(), endX = size.width
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                    )
+                }
+                .basicMarquee(), maxLines = 1,
+            fontSize = 16.sp, color = Color.White
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(32.dp).border(1.2.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
+            Modifier.size(26.dp).border(1.2.dp, Color.White, CircleShape).clip(CircleShape).clickable { vm.togglePlay() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp)
+                if (vm.isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(18.dp)
             )
         }
-        IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(24.dp)) }
+        IconButton(onClick = onQueue, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(24.dp)) }
     }
 }
 
