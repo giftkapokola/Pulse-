@@ -270,7 +270,7 @@ fun AboutPage(vm: PlayerVM, onOpen: (Int) -> Unit, onHelp: (Int) -> Unit, onBack
         SetDivider()
 
         SetHeader("Website")
-        SetRow("Official Website", "Visit the Pulse Music website.", Icons.Outlined.Public, external = true) { openUrl(ctx, PULSE_SITE) }
+        SetRow("Official Website", "Visit the Pulse Music website.", Icons.Outlined.Public) { web = "Pulse Music" to PULSE_SITE }
         SetDivider()
 
         SetHeader("Legal")
