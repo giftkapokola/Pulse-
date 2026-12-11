@@ -489,7 +489,7 @@ fun Shell(vm: PlayerVM) {
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     // gradient header: title, search, tabs, play / shuffle / count / sort
-                    Column(Modifier.fillMaxWidth().background(washBrush).background(fadeBrush).statusBarsPadding().padding(bottom = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().background(washBrush).background(fadeBrush).statusBarsPadding().padding(bottom = 0.dp)) {
                         run {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Pulse", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -508,7 +508,7 @@ fun Shell(vm: PlayerVM) {
                             visible = tab == 1 && vm.songs.isNotEmpty() && controlsShown,
                             enter = expandVertically(), exit = shrinkVertically()
                         ) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier.size(30.dp).border(1.5.dp, Color.White, CircleShape).clip(CircleShape)
                                         .clickable(enabled = visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0) },
@@ -522,10 +522,10 @@ fun Shell(vm: PlayerVM) {
                                 Text(
                                     stringResource(R.string.songs_count, visibleSongs.size),
                                     fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = Color.White.copy(alpha = 0.6f)
+                                    color = Color.White.copy(alpha = 0.75f)
                                 )
                                 IconButton(onClick = { showSort = true }) {
-                                    Icon(Icons.Outlined.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Outlined.SwapVert, "Sort", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
@@ -1521,12 +1521,12 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
             val label = tabs[i].second
             val on = page == selected
             Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).clickable { onSelect(page) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable { onSelect(page) }.padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     label, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    color = Color.White.copy(alpha = if (on) 1f else 0.5f)
+                    color = Color.White.copy(alpha = if (on) 1f else 0.8f)
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.width(28.dp).height(4.dp).clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent))

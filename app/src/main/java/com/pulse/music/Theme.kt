@@ -83,7 +83,7 @@ fun PulseTheme(content: @Composable () -> Unit) {
 class HeaderStyle(val name: String, val colors: List<Color>, val source: Int = 0)
 
 private val BuiltInStyles = listOf(
-    HeaderStyle("Sunset", listOf(Color(0xFFE8731A), Color(0xFFE5235A), Color(0xFFA020C0), Color(0xFF3A1478))),
+    HeaderStyle("Sunset", listOf(Color(0xFFD9631F), Color(0xFFC2306F), Color(0xFF7A2AA8), Color(0xFF2E1260))),
     HeaderStyle("Ocean", listOf(Color(0xFF16A6C9), Color(0xFF2F6BE0), Color(0xFF5A2FC0), Color(0xFF221060))),
     HeaderStyle("Forest", listOf(Color(0xFFB8C21A), Color(0xFF2FA862), Color(0xFF127A6A), Color(0xFF0B3A44))),
     HeaderStyle("Berry", listOf(Color(0xFFFF5C8A), Color(0xFFD1239E), Color(0xFF7A1FB8), Color(0xFF2E1065))),
@@ -99,7 +99,7 @@ fun headerBrushes(style: Int): Pair<Brush, Brush> {
     ThemeMode.look.header?.let { c -> return SolidColor(c) to SolidColor(Color.Transparent) }
     val s = HeaderStyles[style.coerceIn(0, HeaderStyles.lastIndex)]
     return Brush.linearGradient(s.colors) to Brush.verticalGradient(
-        0f to Color.Transparent, 0.45f to Color.Transparent, 1f to AppBg
+        0f to Color.Transparent, 0.32f to Color.Transparent, 1f to AppBg
     )
 }
 
