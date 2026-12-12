@@ -91,6 +91,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         playCounts = playCounts + (song.key to ((playCounts[song.key] ?: 0) + 1))
         playStats.save(playCounts)
         ReplayLog.record(getApplication(), song)
+        Scrobbler.onPlay(getApplication(), song)
     }
     var playlists by mutableStateOf(store.load()); private set
 
@@ -533,6 +534,13 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         if (failed > 0) toast("Could not delete $failed song(s)")
         afterDelete()
         return null
+    }
+    /** Like [deleteRequest], but on Android 11+ the songs go to the phone's trash instead of being deleted for good. */
+    fun trashRequest(songs: List<Song>): android.content.IntentSender? {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return android.provider.MediaStore.createTrashRequest(getApplication<Application>().contentResolver, songs.map { it.uri }, true).intentSender
+        }
+        return deleteRequest(songs)
     }
     fun afterDelete() { SelectionHost.clear(); refresh() }
 

@@ -371,7 +371,7 @@ fun AccountPage(vm: PlayerVM, onBackup: () -> Unit, onReplay: () -> Unit = {}, o
             PageCard {
                 Text(
                     "Sign in with Google to get a Pulse account and unlock future premium features, or just add a name and photo on this phone. " +
-                        "Your account only stores your Google name, email and photo. Your music, playlists and listening history are never uploaded.",
+                        "Your account only stores your Google name, email and photo. Your music, playlists and listening history are never uploaded to your Pulse account. Plays are shared only if you turn on scrobbling.",
                     Modifier.padding(vertical = 10.dp), fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.75f)
                 )
             }

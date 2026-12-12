@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AccentMode.refresh(this) // the wallpaper may have changed while the app was away
+        Scrobbler.flush(this) // send plays that were waiting (nothing happens unless an account is connected)
         NewSongNotifier.appVisible = true
         // pick up songs added while the app was away
         if (hasAudioPermission(this)) { vm.refresh(); NewSongNotifier.schedule(this) }

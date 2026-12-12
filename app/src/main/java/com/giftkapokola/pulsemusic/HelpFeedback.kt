@@ -82,7 +82,7 @@ private val Faq = listOf(
     "Titles, artists or covers are wrong" to
         "Open Me > Fix songs. Auto-fix looks up the right title, artist and cover online. You can also edit a song's details by hand.",
     "Does Pulse upload my music?" to
-        "No. Your music, playlists and listening history stay on this phone. If you sign in with Google, only your Google name, email and photo are stored in your Pulse account.",
+        "No. Your music, playlists and listening history stay on this phone, unless you connect ListenBrainz or Last.fm under Scrobbling to send your plays there. If you sign in with Google, only your Google name, email and photo are stored in your Pulse account.",
     "Google sign-in does not work" to
         "Check that your phone has an internet connection and a Google account added in Android Settings. Update Google Play services and the Play Store, then try again. " +
         "If you still see an error code, send it to us in Feedback.",

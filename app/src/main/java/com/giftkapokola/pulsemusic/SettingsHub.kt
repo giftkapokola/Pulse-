@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatQuote
@@ -86,11 +88,11 @@ private class SetCat(val title: String, val summary: String, val icon: ImageVect
 
 private val SET_CATS = listOf(
     SetCat("Playback", "Sound, crossfade, sleep timer", Icons.Outlined.PlayArrow, Color(0xFF3A1A2A), Color(0xFFFF2D78)),
-    SetCat("Music library", "Scan, short songs, fix songs", Icons.Outlined.LibraryMusic, Color(0xFF2E4A3C), Color(0xFF5CE08A)),
+    SetCat("Music library", "Scan, short songs, fix songs, duplicates", Icons.Outlined.LibraryMusic, Color(0xFF2E4A3C), Color(0xFF5CE08A)),
     SetCat("Appearance", "Theme, player style, font", Icons.Outlined.Palette, Color(0xFF4A3550), Color(0xFFFF8A5C)),
     SetCat("Notifications and controls", "Lock screen, Bluetooth", Icons.Outlined.Notifications, Color(0xFF2F3E55), Color(0xFF5CA8FF)),
     SetCat("Backup and storage", "Restore, Google Drive", Icons.Outlined.Cloud, Color(0xFF4A4020), Color(0xFFF2C14E)),
-    SetCat("Insights", "Pulse Replay, listening stats", Icons.Outlined.BarChart, Color(0xFF3A2A5A), Color(0xFFB08CFF)),
+    SetCat("Insights", "Pulse Replay, listening stats, scrobbling", Icons.Outlined.BarChart, Color(0xFF3A2A5A), Color(0xFFB08CFF)),
     SetCat("Quotes", "Daily quote, widget, QuotesNova", Icons.Outlined.FormatQuote, Color(0xFF3A1A2A), Color(0xFFFF2D78)),
     SetCat("About and support", "Updates, help, share", Icons.Outlined.Info, Color(0xFF2A2A2E), Color(0xCCFFFFFF))
 )
@@ -136,6 +138,7 @@ internal fun SettingsHubPage(vm: PlayerVM, cat: Int, onCat: (Int) -> Unit, onOpe
         SetItem(1, stringResource(R.string.scan_songs), "Find newly added songs.", Icons.Outlined.Sync) { onOpen(7) },
         SetItem(1, "Hide Short Songs", "Skip very short audio files.", Icons.Outlined.VisibilityOff) { onOpen(8) },
         SetItem(1, stringResource(R.string.fix_songs), "Correct titles, artists and covers.", Icons.Outlined.Build) { FixSongsHost.open = true },
+        SetItem(1, "Duplicate Finder", "Find and remove extra copies of songs.", Icons.Outlined.ContentCopy) { onOpen(36) },
         SetItem(1, "Audio Converter", "Save the sound of a video as audio.", Icons.Outlined.SwapHoriz) { onOpen(22) },
 
         SetItem(2, "Theme", "Choose your preferred appearance.", Icons.Outlined.Palette, ThemeMode.look.label) { onOpen(16) },
@@ -156,6 +159,7 @@ internal fun SettingsHubPage(vm: PlayerVM, cat: Int, onCat: (Int) -> Unit, onOpe
 
         SetItem(5, "Pulse Replay", "Replay your listening highlights.", Icons.Outlined.Replay) { onOpen(14) },
         SetItem(5, "Listening Stats", "See how much you listen.", Icons.Outlined.BarChart) { onOpen(10) },
+        SetItem(5, "Scrobbling", "Send your plays to ListenBrainz or Last.fm.", Icons.Outlined.CloudUpload) { onOpen(37) },
 
         SetItem(6, "Daily Quote and Widget", "Quotes on your home screen.", Icons.Outlined.FormatQuote) { onOpen(11) },
         SetItem(6, "QuotesNova Website", "Explore quotes, books and community.", Icons.Outlined.Public) { onOpen(12) },
