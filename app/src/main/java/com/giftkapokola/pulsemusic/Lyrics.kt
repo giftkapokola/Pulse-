@@ -66,6 +66,7 @@ import java.net.URLEncoder
 import kotlin.math.abs
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.LongState
@@ -530,7 +531,7 @@ private fun rememberSmoothPosition(vm: PlayerVM): LongState {
 
 private val LyricDim = Color.White.copy(alpha = 0.45f)
 
-/** One lyric line. Lines fade and shrink with distance from the line being sung, which fills in letter by letter. */
+/** One lyric line. Lines fade and shrink with distance from the line being sung, the whole sentence lights up at once. */
 @Composable
 private fun LyricLineItem(
     line: LrcLine, index: Int, current: Int, offset: Long, nextStart: Long?,
@@ -538,7 +539,8 @@ private fun LyricLineItem(
 ) {
     val dist = abs(index - current)
     val isCur = index == current
-    val lineAlpha by animateFloatAsState(if (isCur) 1f else (0.62f - 0.1f * dist).coerceAtLeast(0.22f), tween(400), label = "lyricAlpha")
+    // lines that are not being sung fade out with distance from the current one
+    val lineAlpha by animateFloatAsState(if (isCur) 1f else (0.9f - 0.15f * dist).coerceAtLeast(0.45f), tween(400), label = "lyricAlpha")
     val lineScale by animateFloatAsState(if (isCur) 1f else 0.93f, tween(400), label = "lyricScale")
     val mod = Modifier
         .fillMaxWidth()
@@ -546,25 +548,9 @@ private fun LyricLineItem(
         .clickable(onClick = onClick)
         .padding(vertical = 10.dp)
     val text = line.text.ifEmpty { "\u266A" }
-    if (!isCur || line.text.isBlank()) {
-        Text(text, mod, fontSize = size, lineHeight = size * 1.36f, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium, color = Color.White)
-    } else {
-        val words = remember(line, offset, nextStart) { wordSpans(line, offset, nextStart) }
-        val p = pos.longValue
-        val annotated = buildAnnotatedString {
-            for ((w, s, e) in words) {
-                val span = (e - s).coerceAtLeast(1L).toFloat()
-                val wp = ((p - s).toFloat() / span).coerceIn(0f, 1f)
-                val n = w.length.coerceAtLeast(1)
-                for ((ci, ch) in w.withIndex()) {
-                    // each letter fills a little after the one before it, so the highlight sweeps through the word
-                    val cp = (wp * n - ci).coerceIn(0f, 1f)
-                    withStyle(SpanStyle(color = lerp(LyricDim, Color.White, cp))) { append(ch) }
-                }
-            }
-        }
-        Text(annotated, mod, fontSize = size, lineHeight = size * 1.36f, fontWeight = FontWeight.Bold)
-    }
+    // by sentence: the whole line being sung is white, every other line is dim - no word or letter fill
+    val color by animateColorAsState(if (isCur) Color.White else LyricDim, tween(300), label = "lyricColor")
+    Text(text, mod, fontSize = size, lineHeight = size * 1.36f, fontWeight = FontWeight.Bold, color = color)
 }
 
 /** The timed lyrics list (or plain text, or a message). Tap a line to jump there. */
