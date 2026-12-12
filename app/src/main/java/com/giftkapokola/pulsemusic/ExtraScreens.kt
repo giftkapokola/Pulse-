@@ -523,6 +523,7 @@ fun EqualizerPage(vm: PlayerVM, onBack: () -> Unit) {
 
     PageFrame(vm, stringResource(R.string.equalizer), onBack) {
         EqTabs(tab) { tab = it }
+        DeviceProfileCard(vm)
 
         if (tab == 4) {
             ProEqTab(vm)

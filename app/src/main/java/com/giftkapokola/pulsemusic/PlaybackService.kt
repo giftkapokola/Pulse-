@@ -57,6 +57,9 @@ class PlaybackService : MediaLibraryService() {
         const val CMD_FX = "pulse.fx"
         const val CMD_PRO = "pulse.pro"
         const val CMD_SPEED = "pulse.speed"
+        const val CMD_PITCH = "pulse.pitch"
+        const val CMD_DEV = "pulse.dev"
+        const val CMD_KEEP_PITCH = "pulse.keep_pitch"
         const val CMD_AB = "pulse.ab"
         const val CMD_FAV = "pulse.fav"
         const val CMD_REPEAT = "pulse.repeat"
@@ -82,6 +85,9 @@ class PlaybackService : MediaLibraryService() {
     // Pro EQ: 10 bands (gain in dB), a preamp, and automatic headroom so boosts never clip
     private var proOn = false
     private var proAuto = true
+    // pitch in semitones (-6..6) and whether a speed change keeps the pitch (the default) or moves it, like a record
+    private var pitchSt = 0
+    private var keepPitch = true
     private var proPre = 0f
     private val proGains = FloatArray(ProEq.BANDS)
     private var dynHasEq = false
@@ -122,7 +128,12 @@ class PlaybackService : MediaLibraryService() {
     private var devReady = false
     private var pausedByDisconnectAt = 0L
     private val devCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            scheduleOutputCheck()
+        }
+
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            scheduleOutputCheck()
             if (!devReady) return // Android also reports the devices that were already connected
             var bt = false
             var any = false
@@ -151,6 +162,120 @@ class PlaybackService : MediaLibraryService() {
                 // Android may not allow starting from the background on this phone: ignore
             }
         }
+    }
+
+    // ---- sound profile per output (speaker, wired headphones, Bluetooth) ---------------------------
+    private var lastOutput = ""
+    private val outputRun = Runnable { checkOutput() }
+
+    /** Android needs a moment to settle its routing after a device appears or goes away. */
+    private fun scheduleOutputCheck() {
+        handler.removeCallbacks(outputRun)
+        handler.postDelayed(outputRun, 700L)
+    }
+
+    private fun outputKind(d: AudioDeviceInfo): String? = when (d.type) {
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "wired"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_HEARING_AID -> "bluetooth"
+        else -> if (Build.VERSION.SDK_INT >= 31 && d.type == AudioDeviceInfo.TYPE_BLE_HEADSET) "bluetooth" else null
+    }
+
+    /** Where music goes now: "speaker", "wired" or "bluetooth". */
+    private fun currentOutput(): String {
+        return try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val kinds = HashSet<String>()
+            if (Build.VERSION.SDK_INT >= 33) {
+                // Android tells us the exact device it would use for music
+                val attrs = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
+                for (d in am.getAudioDevicesForAttributes(attrs)) outputKind(d)?.let { kinds.add(it) }
+            } else {
+                for (d in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) outputKind(d)?.let { kinds.add(it) }
+            }
+            when {
+                "wired" in kinds -> "wired"
+                "bluetooth" in kinds -> "bluetooth"
+                else -> "speaker"
+            }
+        } catch (t: Throwable) { "speaker" }
+    }
+
+    private fun checkOutput() {
+        val cur = currentOutput()
+        if (cur == lastOutput) return
+        lastOutput = cur
+        if (fx("dev_eq") == 1) applyProfile(cur)
+        publish()
+    }
+
+    private fun profiles(): org.json.JSONObject =
+        try { org.json.JSONObject(prefs.getString("dev_profiles", "{}") ?: "{}") } catch (t: Throwable) { org.json.JSONObject() }
+
+    private fun savedProfileKeys(): String {
+        val keys = profiles().keys()
+        val out = ArrayList<String>()
+        while (keys.hasNext()) out.add(keys.next())
+        return out.sorted().joinToString(",")
+    }
+
+    /** Keeps the equalizers and effects as they are now, for this output. */
+    private fun saveProfile(cat: String) {
+        saveEqLevels()
+        val o = org.json.JSONObject()
+        o.put("eq_on", eqOn)
+        o.put("eq_levels", prefs.getString("eq_levels", "") ?: "")
+        o.put("pro_on", proOn)
+        o.put("pro_gains", proGains.joinToString(","))
+        o.put("pro_pre", proPre.toDouble())
+        o.put("pro_auto", proAuto)
+        for (k in listOf("bass", "virt", "loud", "reverb")) o.put(k, fx(k))
+        val all = profiles()
+        all.put(cat, o)
+        prefs.edit().putString("dev_profiles", all.toString()).apply()
+    }
+
+    private fun deleteProfile(cat: String) {
+        val all = profiles()
+        all.remove(cat)
+        prefs.edit().putString("dev_profiles", all.toString()).apply()
+    }
+
+    /** Loads the saved sound for an output. An output with no saved profile keeps the current sound. */
+    private fun applyProfile(cat: String) {
+        val o = profiles().optJSONObject(cat) ?: return
+        try {
+            eqOn = o.optBoolean("eq_on", false)
+            proOn = o.optBoolean("pro_on", false)
+            if (eqOn && proOn) eqOn = false // the two equalizers must not stack
+            proPre = o.optDouble("pro_pre", 0.0).toFloat().coerceIn(ProEq.MIN_PRE, ProEq.MAX_PRE)
+            proAuto = o.optBoolean("pro_auto", true)
+            o.optString("pro_gains", "").split(",").let { parts ->
+                if (parts.size == ProEq.BANDS) parts.forEachIndexed { i, v -> proGains[i] = (v.toFloatOrNull() ?: 0f).coerceIn(-ProEq.MAX_DB, ProEq.MAX_DB) }
+            }
+            val levels = o.optString("eq_levels", "")
+            val ed = prefs.edit()
+                .putBoolean("eq_on", eqOn)
+                .putBoolean("pro_on", proOn)
+            if (levels.isNotEmpty()) ed.putString("eq_levels", levels)
+            for (k in listOf("bass", "virt", "loud", "reverb")) ed.putInt("fx_$k", o.optInt(k, 0))
+            ed.apply()
+            saveProState()
+            eq?.let { e ->
+                if (levels.isNotEmpty()) {
+                    val parts = levels.split(",")
+                    if (parts.size == e.numberOfBands.toInt()) parts.forEachIndexed { i, v ->
+                        v.toIntOrNull()?.let { try { e.setBandLevel(i.toShort(), it.toShort()) } catch (t: Throwable) { } }
+                    }
+                }
+                try { e.enabled = eqOn && !proOn } catch (t: Throwable) { }
+            }
+            applyFx() // bass, surround, loudness and reverb, then the Pro EQ
+        } catch (t: Throwable) {
+            // a profile that cannot be read must never affect playback
+        }
+        publish()
     }
 
     // ---- lock screen / notification buttons (favorite and repeat) -----------------------------------
@@ -260,6 +385,8 @@ class PlaybackService : MediaLibraryService() {
         eqOn = prefs.getBoolean("eq_on", false)
         proOn = prefs.getBoolean("pro_on", false)
         proAuto = prefs.getBoolean("pro_auto", true)
+        pitchSt = prefs.getInt("pitch_st", 0).coerceIn(-6, 6)
+        keepPitch = prefs.getBoolean("keep_pitch", true)
         proPre = prefs.getFloat("pro_pre", 0f)
         prefs.getString("pro_gains", null)?.split(",")?.let { parts ->
             if (parts.size == ProEq.BANDS) parts.forEachIndexed { i, v -> proGains[i] = v.toFloatOrNull() ?: 0f }
@@ -295,7 +422,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setSkipSilenceEnabled(fx("skip") == 1)
-        player.setPlaybackSpeed(prefs.getFloat("speed", 1f))
+        applyPlayback()
         crossfader = Crossfader(
             this, player, handler, dataFactory, audioAttrs,
             { fx("xfade") },
@@ -408,7 +535,7 @@ class PlaybackService : MediaLibraryService() {
         // auto pause / resume rules listen for headphones and Bluetooth being connected
         try {
             (getSystemService(AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(devCallback, handler)
-            handler.post { devReady = true }
+            handler.post { devReady = true; checkOutput() }
         } catch (t: Throwable) { /* rules just do nothing */ }
     }
 
@@ -599,6 +726,9 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(CMD_FX, Bundle.EMPTY))
                 .add(SessionCommand(CMD_PRO, Bundle.EMPTY))
                 .add(SessionCommand(CMD_SPEED, Bundle.EMPTY))
+                .add(SessionCommand(CMD_PITCH, Bundle.EMPTY))
+                .add(SessionCommand(CMD_DEV, Bundle.EMPTY))
+                .add(SessionCommand(CMD_KEEP_PITCH, Bundle.EMPTY))
                 .add(SessionCommand(CMD_AB, Bundle.EMPTY))
                 .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
                 .add(SessionCommand(CMD_REPEAT, Bundle.EMPTY))
@@ -668,8 +798,28 @@ class PlaybackService : MediaLibraryService() {
                 }
                 CMD_SPEED -> {
                     val sp = args.getFloat("speed", 1f).coerceIn(0.5f, 2f)
-                    player.setPlaybackSpeed(sp)
                     prefs.edit().putFloat("speed", sp).apply()
+                    applyPlayback()
+                    publish()
+                }
+                CMD_DEV -> {
+                    val cat = args.getString("cat") ?: lastOutput.ifEmpty { "speaker" }
+                    when (args.getString("op")) {
+                        "save" -> saveProfile(cat)
+                        "delete" -> deleteProfile(cat)
+                    }
+                    publish()
+                }
+                CMD_PITCH -> {
+                    pitchSt = args.getInt("st", 0).coerceIn(-6, 6)
+                    prefs.edit().putInt("pitch_st", pitchSt).apply()
+                    applyPlayback()
+                    publish()
+                }
+                CMD_KEEP_PITCH -> {
+                    keepPitch = args.getBoolean("keep", true)
+                    prefs.edit().putBoolean("keep_pitch", keepPitch).apply()
+                    applyPlayback()
                     publish()
                 }
                 CMD_FX -> setFx(args.getString("key") ?: "", args.getInt("value", 0))
@@ -1037,6 +1187,14 @@ class PlaybackService : MediaLibraryService() {
         prefs.edit().putString("eq_levels", sb.toString()).apply()
     }
 
+    /** Speed and pitch together. The player stretches time on its own, so by default only the speed changes. */
+    private fun applyPlayback() {
+        val sp = prefs.getFloat("speed", 1f).coerceIn(0.5f, 2f)
+        val semis = Math.pow(2.0, pitchSt / 12.0).toFloat()
+        val pitch = semis * (if (keepPitch) 1f else sp)
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(sp, pitch)
+    }
+
     /** Sleep timer and equalizer state, shown by the app through the session extras. */
     private fun publish() {
         gainProc.setGain(totalPreGainDb())
@@ -1045,6 +1203,10 @@ class PlaybackService : MediaLibraryService() {
         b.putLong("sleep_end", sleepEnd)
         b.putBoolean("sleep_song", sleepAfterSong)
         b.putFloat("speed", player.playbackParameters.speed)
+        b.putString("dev_current", lastOutput.ifEmpty { "speaker" })
+        b.putString("dev_saved", savedProfileKeys())
+        b.putInt("pitch_st", pitchSt)
+        b.putBoolean("keep_pitch", keepPitch)
         b.putBoolean("eq_on", eqOn)
         b.putBoolean("pro_on", proOn)
         b.putBoolean("pro_ok", Build.VERSION.SDK_INT >= 28)
@@ -1052,7 +1214,7 @@ class PlaybackService : MediaLibraryService() {
         b.putFloat("pro_pre", proPre)
         b.putFloat("pro_headroom", headroomDb())
         b.putFloatArray("pro_gains", proGains.copyOf())
-        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip", "vocal", "lock_lyrics")) b.putInt("fx_$k", fx(k))
+        for (k in listOf("xfade", "bass", "virt", "loud", "reverb", "norm", "focus", "skip", "vocal", "lock_lyrics", "dev_eq")) b.putInt("fx_$k", fx(k))
         b.putInt("fx_noisy", fx("noisy", 1))
         b.putInt("fx_gapless", fx("gapless", if (fx("xfade") > 0) 0 else 1))
         b.putInt("fx_lock_btn", fx("lock_btn", 1))

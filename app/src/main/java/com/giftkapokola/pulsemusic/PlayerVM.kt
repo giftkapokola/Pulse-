@@ -650,6 +650,15 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun setSleepEndOfSong() = setSleep(-1)
     val speed: Float get() = extras.getFloat("speed", 1f)
     fun setSpeed(v: Float) = command(PlaybackService.CMD_SPEED, cmdBundle("speed" to v))
+    val pitchSt: Int get() = extras.getInt("pitch_st", 0)
+    val keepPitch: Boolean get() = extras.getBoolean("keep_pitch", true)
+    /** The output music plays through now ("speaker", "wired" or "bluetooth") and the outputs with a saved sound profile. */
+    val devCurrent: String get() = extras.getString("dev_current", "speaker") ?: "speaker"
+    val devSaved: List<String> get() = (extras.getString("dev_saved", "") ?: "").split(",").filter { it.isNotEmpty() }
+    fun saveDeviceProfile(cat: String) = command(PlaybackService.CMD_DEV, cmdBundle("op" to "save", "cat" to cat))
+    fun deleteDeviceProfile(cat: String) = command(PlaybackService.CMD_DEV, cmdBundle("op" to "delete", "cat" to cat))
+    fun setPitch(st: Int) = command(PlaybackService.CMD_PITCH, cmdBundle("st" to st.coerceIn(-6, 6)))
+    fun setKeepPitch(keep: Boolean) = command(PlaybackService.CMD_KEEP_PITCH, cmdBundle("keep" to keep))
     fun cycleSpeed() {
         val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
         val i = steps.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }

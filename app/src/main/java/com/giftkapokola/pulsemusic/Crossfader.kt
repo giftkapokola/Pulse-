@@ -162,8 +162,7 @@ class Crossfader(
     }
 
     private fun begin(t: ExoPlayer, len: Long) {
-        val speed = main.playbackParameters.speed
-        t.setPlaybackSpeed(speed)
+        t.playbackParameters = main.playbackParameters // same speed and pitch, so the two songs blend
         t.seekTo(main.currentPosition)
         t.volume = 1f
         main.volume = 0f

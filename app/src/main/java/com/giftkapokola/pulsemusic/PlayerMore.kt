@@ -16,7 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lyrics
@@ -82,6 +85,7 @@ fun PlayerMoreSheet(
         androidx.activity.compose.BackHandler { onDismiss() }
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             ToolRow(Icons.Filled.Speed, "Playback speed", speedText, speedOn) { vm.cycleSpeed() }
+            PitchRow(vm)
             ToolRow(Icons.Filled.Bedtime, "Sleep timer", if (sleepOn) "On" else "Off", sleepOn) { onDismiss(); onSleep() }
             ToolRow(Icons.Filled.Equalizer, "Sound effects", "") { onDismiss(); onEq() }
             ToolRow(Icons.Filled.Lyrics, "Lyrics settings and karaoke", "") { onDismiss(); onLyricsSettings() }
@@ -115,5 +119,43 @@ fun PlayerMoreSheet(
             }
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+
+/** Pitch in semitones, and whether changing the speed also changes the pitch. */
+@Composable
+private fun PitchRow(vm: PlayerVM) {
+    val st = vm.pitchSt
+    val on = st != 0
+    val label = if (st > 0) "+$st" else "$st"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.MusicNote, null, tint = if (on) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Text("Pitch", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        IconButton(onClick = { vm.setPitch(st - 1) }, enabled = st > -6) {
+            Icon(Icons.Filled.Remove, "Lower pitch", tint = Color.White)
+        }
+        Text(
+            label,
+            color = if (on) PulsePink else Color.White.copy(alpha = .6f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(34.dp).clickable(enabled = on) { vm.setPitch(0) },
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        IconButton(onClick = { vm.setPitch(st + 1) }, enabled = st < 6) {
+            Icon(Icons.Filled.Add, "Raise pitch", tint = Color.White)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { vm.setKeepPitch(!vm.keepPitch) }.padding(start = 52.dp, end = 12.dp, top = 2.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Keep pitch when speed changes", color = Color.White.copy(alpha = .75f), fontSize = 14.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = vm.keepPitch, onCheckedChange = { vm.setKeepPitch(it) })
     }
 }

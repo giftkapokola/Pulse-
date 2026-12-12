@@ -1741,7 +1741,7 @@ fun PlayerScreen(vm: PlayerVM, onClose: () -> Unit) {
                         Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (fav) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(26.dp))
                     }
                     IconButton(onClick = { showMore = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Filled.MoreVert, "More", tint = if (vm.sleepActive(now) || kotlin.math.abs(vm.speed - 1f) >= 0.01f || vm.abA >= 0) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(26.dp))
+                        Icon(Icons.Filled.MoreVert, "More", tint = if (vm.sleepActive(now) || kotlin.math.abs(vm.speed - 1f) >= 0.01f || vm.pitchSt != 0 || vm.abA >= 0) PulsePink else Color.White.copy(alpha = .9f), modifier = Modifier.size(26.dp))
                     }
                 }
                 val shown = if (dragging) dragValue else position.toFloat()
