@@ -220,6 +220,13 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit, section: Int = 0) {
             ex.getInt("fx_skip", 0) == 1
         ) { vm.setFx("skip", if (it) 1 else 0) }
     }
+    val openNowPlayingBlock: @Composable () -> Unit = {
+        SwitchRow(
+            "Open Now Playing when a song starts",
+            "When you tap a song to play it, the full player opens. When this is off, the song starts and the mini player at the bottom shows it.",
+            vm.openNowPlaying
+        ) { vm.chooseOpenNowPlaying(it) }
+    }
     val hideNavBlock: @Composable () -> Unit = {
         SwitchRow(
             stringResource(R.string.hide_nav), stringResource(R.string.hide_nav_body),
@@ -353,7 +360,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit, section: Int = 0) {
         when (section) {
             1 -> PageCard { normBlock(); div(); skipBlock() }
             2 -> PageCard { noisyBlock(); div(); resumeBlock() }
-            3 -> PageCard { bgBlock(); div(); focusBlock(); div(); hideNavBlock(); div(); autoHideBlock() }
+            3 -> PageCard { openNowPlayingBlock(); div(); bgBlock(); div(); focusBlock(); div(); hideNavBlock(); div(); autoHideBlock() }
             4 -> PageCard { crossfadeBlock(); div(); gaplessBlock() }
             5 -> {
                 PageCard { newSongBlock() }
@@ -364,7 +371,7 @@ fun PlaybackSettingsPage(vm: PlayerVM, onBack: () -> Unit, section: Int = 0) {
             7 -> PageCard { btBlock() }
             else -> {
                 PageCard {
-                    crossfadeBlock(); div(); gaplessBlock(); div(); bgBlock(); div(); focusBlock(); div(); skipBlock(); div()
+                    crossfadeBlock(); div(); gaplessBlock(); div(); openNowPlayingBlock(); div(); bgBlock(); div(); focusBlock(); div(); skipBlock(); div()
                     hideNavBlock(); div(); autoHideBlock(); div(); normBlock(); div(); newSongBlock()
                 }
                 Spacer(Modifier.height(16.dp))

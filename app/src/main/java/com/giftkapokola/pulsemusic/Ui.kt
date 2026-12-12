@@ -381,6 +381,14 @@ fun Shell(vm: PlayerVM) {
     var detailKey by rememberSaveable { mutableStateOf("") }
     val detail: Detail? = if (detailKind >= 0) Detail(detailKind, detailKey) else null
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    // "Open Now Playing when a song starts": open the player each time a new request arrives (not again after a rotation)
+    var handledNowPlaying by remember { mutableStateOf(vm.nowPlayingRequest) }
+    LaunchedEffect(vm.nowPlayingRequest) {
+        if (vm.nowPlayingRequest != handledNowPlaying) {
+            handledNowPlaying = vm.nowPlayingRequest
+            showPlayer = true
+        }
+    }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showMe by rememberSaveable { mutableStateOf(false) }
     var pickSong by remember { mutableStateOf<Song?>(null) }

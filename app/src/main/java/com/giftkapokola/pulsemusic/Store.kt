@@ -70,6 +70,9 @@ class Prefs(ctx: Context) {
     var playerAutoHide: Boolean
         get() = sp.getBoolean("player_auto_hide", false)
         set(v) { sp.edit().putBoolean("player_auto_hide", v).apply() }
+    var openNowPlaying: Boolean
+        get() = sp.getBoolean("open_now_playing", false)
+        set(v) { sp.edit().putBoolean("open_now_playing", v).apply() }
     var eqCustom: String
         get() = sp.getString("eq_custom", "[]") ?: "[]"
         set(v) { sp.edit().putString("eq_custom", v).apply() }

@@ -201,11 +201,19 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     var playerAutoHide by mutableStateOf(prefs.playerAutoHide); private set
     fun choosePlayerAutoHide(on: Boolean) { playerAutoHide = on; prefs.playerAutoHide = on }
 
+    // "Open Now Playing when a song starts" (Settings > Playback Behaviour). Off by default, as before.
+    var openNowPlaying by mutableStateOf(prefs.openNowPlaying); private set
+    fun chooseOpenNowPlaying(on: Boolean) { openNowPlaying = on; prefs.openNowPlaying = on }
+    /** Goes up each time the person starts a song while the setting is on; the screen opens Now Playing when it changes. */
+    var nowPlayingRequest by mutableStateOf(0); private set
+    private fun requestNowPlaying() { if (openNowPlaying) nowPlayingRequest++ }
+
     /** Re-reads the display settings from the phone after they were changed by a sync. */
     fun reloadSettings() {
         coverHeader = prefs.coverHeader
         hideNav = prefs.hideNav
         playerAutoHide = prefs.playerAutoHide
+        openNowPlaying = prefs.openNowPlaying
         style = resolveStyle()
     }
 
@@ -479,12 +487,14 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
 
     // ---- playback -----------------------------------------------------------------------------
 
-    fun play(list: List<Song>, index: Int) {
+    /** Starts [list] at [index]. [openPlayer] is false when the song only starts because the queue was empty ("Add to queue"). */
+    fun play(list: List<Song>, index: Int, openPlayer: Boolean = true) {
         val c = controller ?: return
         if (list.isEmpty()) return
         c.setMediaItems(list.map { it.toMediaItem() }, index.coerceIn(0, list.size - 1), 0L)
         c.prepare()
         c.play()
+        if (openPlayer) requestNowPlaying()
     }
 
     /** Plays ready-made items (Google Drive songs stream from their https address). */
@@ -494,6 +504,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.setMediaItems(items, index.coerceIn(0, items.size - 1), 0L)
         c.prepare()
         c.play()
+        requestNowPlaying()
     }
 
     /** A song opened from another app ("Open with"): plays it now, using the library entry if the phone knows the file. */
@@ -520,6 +531,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.setMediaItems(listOf(item), 0, 0L)
         c.prepare()
         c.play()
+        requestNowPlaying()
     }
 
     /** Deletes the selected songs from the phone. Android 11+ shows its own confirmation; older versions delete directly. */
@@ -550,7 +562,7 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
     fun queueSelected() {
         val l = selectedSongs(); val c = controller
         if (l.isEmpty() || c == null) return
-        if (c.mediaItemCount == 0) play(l, 0) else { c.addMediaItems(l.map { it.toMediaItem() }); toast("Added ${l.size} to queue") }
+        if (c.mediaItemCount == 0) play(l, 0, openPlayer = false) else { c.addMediaItems(l.map { it.toMediaItem() }); toast("Added ${l.size} to queue") }
         SelectionHost.clear()
     }
 
@@ -561,18 +573,19 @@ class PlayerVM(app: Application) : AndroidViewModel(app) {
         c.setMediaItems(list.map { it.toMediaItem() }, Random.nextInt(list.size), 0L)
         c.prepare()
         c.play()
+        requestNowPlaying()
     }
 
     fun playNext(song: Song) {
         val c = controller ?: return
-        if (c.mediaItemCount == 0) { play(listOf(song), 0); return }
+        if (c.mediaItemCount == 0) { play(listOf(song), 0, openPlayer = false); return }
         c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
         toast("Plays next")
     }
 
     fun addToQueue(song: Song) {
         val c = controller ?: return
-        if (c.mediaItemCount == 0) { play(listOf(song), 0); return }
+        if (c.mediaItemCount == 0) { play(listOf(song), 0, openPlayer = false); return }
         c.addMediaItem(song.toMediaItem())
         toast("Added to queue")
     }
