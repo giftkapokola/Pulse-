@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -87,7 +88,7 @@ private class SetItem(
 private class SetCat(val title: String, val summary: String, val icon: ImageVector, val bg: Color, val tint: Color)
 
 private val SET_CATS = listOf(
-    SetCat("Playback", "Sound, crossfade, sleep timer", Icons.Outlined.PlayArrow, Color(0xFF3A1A2A), Color(0xFFFF2D78)),
+    SetCat("Playback", "Sound, crossfade, sleep timer, keep running", Icons.Outlined.PlayArrow, Color(0xFF3A1A2A), Color(0xFFFF2D78)),
     SetCat("Music library", "Scan, short songs, fix songs, duplicates", Icons.Outlined.LibraryMusic, Color(0xFF2E4A3C), Color(0xFF5CE08A)),
     SetCat("Appearance", "Theme, player style, font", Icons.Outlined.Palette, Color(0xFF4A3550), Color(0xFFFF8A5C)),
     SetCat("Notifications and controls", "Lock screen, Bluetooth", Icons.Outlined.Notifications, Color(0xFF2F3E55), Color(0xFF5CA8FF)),
@@ -131,6 +132,7 @@ internal fun SettingsHubPage(vm: PlayerVM, cat: Int, onCat: (Int) -> Unit, onOpe
         SetItem(0, "Audio Quality", "Volume levelling and silence skipping.", Icons.Outlined.GraphicEq) { onOpen(23) },
         SetItem(0, stringResource(R.string.equalizer), "Customize your sound experience.", Icons.Outlined.Tune) { onOpen(2) },
         SetItem(0, "Audio Output", "Headphones and Bluetooth behaviour.", Icons.Outlined.Headphones) { onOpen(24) },
+        SetItem(0, "Keep Pulse running", "Stop your phone from closing Pulse.", Icons.Outlined.BatteryChargingFull) { onOpen(38) },
         SetItem(0, "Playback Behaviour", "Control how songs are played.", Icons.Filled.PlayCircle) { onOpen(25) },
         SetItem(0, "Crossfade & Gapless", "Configure transitions between songs.", Icons.AutoMirrored.Outlined.QueueMusic) { onOpen(26) },
         SetItem(0, stringResource(R.string.sleep_timer), "Stop the music after a set time.", Icons.Outlined.Bedtime) { onOpen(5) },

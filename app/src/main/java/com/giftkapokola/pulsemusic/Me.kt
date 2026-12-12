@@ -229,7 +229,7 @@ internal fun playingTime(ms: Long): String {
 }
 
 /** Pages opened from Settings go back to Settings, pages opened from About go back to About, everything else goes back to Me. */
-private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20, 23, 24, 25, 26, 27, 28, 29, 36, 37)
+private val SETTINGS_SUBPAGES = setOf(1, 2, 4, 5, 8, 10, 11, 12, 14, 15, 16, 17, 20, 23, 24, 25, 26, 27, 28, 29, 36, 37, 38)
 private val ABOUT_SUBPAGES = setOf(PAGE_ABOUT_INFO, PAGE_WHATS_NEW, PAGE_FEATURES, PAGE_OSS, PAGE_COPYRIGHT, PAGE_LEGAL)
 private fun backTarget(page: Int, from: Int = 0) = when {
     from == 18 && (page == 9 || page == 10 || page == 14) -> 18 // opened from the Account page: go back there
@@ -245,7 +245,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
     // 9 = backup, 10 = stats, 11 = quotes, 12 = QuotesNova, 13 = follow, 14 = replay, 15 = font, 16 = dark theme, 17 = drive,
     // 18 = account, 19 = settings, 20 = personalization, 21 = help and feedback, 22 = audio converter,
     // 23..29 = parts of the playback options (audio quality, audio output, behaviour, crossfade and gapless, notifications,
-    // lock screen, Bluetooth), 30..35 = About sub pages (see SettingsUi.kt), 36 = duplicate finder, 37 = scrobbling
+    // lock screen, Bluetooth), 30..35 = About sub pages (see SettingsUi.kt), 36 = duplicate finder, 37 = scrobbling, 38 = keep Pulse running
     var page by rememberSaveable { mutableIntStateOf(0) }
     var from by rememberSaveable { mutableIntStateOf(0) }
     var setCat by rememberSaveable { mutableIntStateOf(-1) }
@@ -280,6 +280,7 @@ fun MeScreen(vm: PlayerVM, onBack: () -> Unit) {
         in 23..29 -> PlaybackSettingsPage(vm, { page = back(page) }, section = page - 22)
         36 -> DuplicatesPage(vm) { page = back(36) }
         37 -> ScrobblePage(vm) { page = back(37) }
+        38 -> KeepRunningPage(vm) { page = back(38) }
         PAGE_ABOUT_INFO -> AboutInfoPage { page = 3 }
         PAGE_WHATS_NEW -> WhatsNewPage { page = 3 }
         PAGE_FEATURES -> FeaturesPage { page = 3 }

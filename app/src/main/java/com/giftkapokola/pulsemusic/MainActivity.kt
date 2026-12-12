@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         FontStore.load(this)
         ThemeMode.load(this)
         AccentMode.load(this)
+        Thread { ExitLog.record(applicationContext) }.start() // why Android closed Pulse earlier, for the Keep Pulse running page
         RowDensity.load(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

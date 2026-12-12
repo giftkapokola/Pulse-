@@ -75,6 +75,9 @@ class PlaybackService : MediaLibraryService() {
     private var eq: Equalizer? = null
     private var eqOn = false
     private var errorStreak = 0
+    private var retryId: String? = null
+    private var retryCount = 0
+    @Volatile private var pressureUntil = 0L
 
     // sound effects and playback settings
     private var bass: BassBoost? = null
@@ -425,7 +428,7 @@ class PlaybackService : MediaLibraryService() {
         applyPlayback()
         crossfader = Crossfader(
             this, player, handler, dataFactory, audioAttrs,
-            { fx("xfade") },
+            { if (underMemoryPressure()) 0 else fx("xfade") },
             { sleepAfterSong || abA >= 0 || abB >= 0 },
             tailEffects = { id -> buildTailEffects(id) },
             tailRenderers = {
@@ -473,6 +476,8 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retryId = null // a new song starts with a clean slate
+                updateWakeMode()
                 updateWidget()
                 loadLockScreenLyrics(mediaItem?.mediaId)
                 saveState()
@@ -502,6 +507,21 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // A busy phone or a weak connection causes short errors. Try the same song again, from where it stopped,
+                // before giving up on it.
+                val id = player.currentMediaItem?.mediaId
+                if (isTransient(error)) {
+                    if (id != retryId) { retryId = id; retryCount = 0 }
+                    if (retryCount < 3) {
+                        retryCount++
+                        handler.postDelayed({
+                            if (player.currentMediaItem?.mediaId == id && player.playbackState == Player.STATE_IDLE) player.prepare()
+                        }, 1500L * retryCount)
+                        return
+                    }
+                }
+                retryId = null
+                retryCount = 0
                 // A file that cannot be played (deleted or damaged): skip to the next one, but never loop forever.
                 errorStreak++
                 if (errorStreak <= 5 && player.hasNextMediaItem()) {
@@ -511,11 +531,13 @@ class PlaybackService : MediaLibraryService() {
                 } else {
                     errorStreak = 0
                     player.pause()
+                    showNote("Playback stopped: Pulse could not play several songs in a row.")
                 }
             }
         })
 
         restoreQueue()
+        updateWakeMode()
         setupEq(player.audioSessionId)
         updateNorm(40)
         prefetchNorm()
@@ -616,6 +638,50 @@ class PlaybackService : MediaLibraryService() {
     private fun updateWidget() {
         val md = player.mediaMetadata
         PulseWidget.save(this, md.title?.toString() ?: "", md.artist?.toString() ?: "", player.isPlaying)
+    }
+
+    /** Errors that usually pass: a connection that dropped, or the audio output or decoder being busy. */
+    private fun isTransient(e: PlaybackException): Boolean = when (e.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_UNSPECIFIED -> true
+        else -> false
+    }
+
+    private fun showNote(text: String) {
+        handler.post {
+            try { android.widget.Toast.makeText(applicationContext, text, android.widget.Toast.LENGTH_LONG).show() } catch (t: Throwable) { }
+        }
+    }
+
+    /** Songs streamed from Google Drive also need the Wi-Fi radio kept awake. Local files only need the CPU. */
+    private fun updateWakeMode() {
+        val streamed = (player.currentMediaItem?.localConfiguration?.uri?.scheme ?: "").startsWith("http")
+        player.setWakeMode(if (streamed) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+    }
+
+    private fun underMemoryPressure() = android.os.SystemClock.elapsedRealtime() < pressureUntil
+
+    /**
+     * Android calls this when the phone is running short of memory. Crossfade needs a second player, so it is switched
+     * off for ten minutes: music keeps playing, and the memory it used goes back to the phone.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val low = level in android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (!low) return
+        pressureUntil = android.os.SystemClock.elapsedRealtime() + 10 * 60 * 1000L
+        handler.post {
+            try {
+                crossfader.stop()
+                if (fx("xfade") > 0) crossfader.start()
+            } catch (t: Throwable) { }
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

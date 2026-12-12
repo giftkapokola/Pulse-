@@ -513,7 +513,7 @@ object AutoFix {
         val finished = java.util.concurrent.atomic.AtomicInteger(0)
         val netFails = java.util.concurrent.atomic.AtomicInteger(0)
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
-        val workers = kotlinx.coroutines.sync.Semaphore(8) // eight songs are looked up at the same time
+        val workers = kotlinx.coroutines.sync.Semaphore(DeviceTier.workers(ctx, 8)) // eight songs at a time, two on a low-memory phone
         val total = todo.size
         val slowQueue = java.util.concurrent.ConcurrentLinkedQueue<Song>() // songs Deezer could not find
 

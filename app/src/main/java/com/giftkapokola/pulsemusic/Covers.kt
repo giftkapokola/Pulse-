@@ -48,7 +48,7 @@ object AutoCovers {
         val missingKeys = missing.map { it.key }.toSet()
         synchronized(lock) { todo.forEach { if (it.key !in missingKeys) checked.add(it.key) }; save() }
 
-        val gate = Semaphore(6)
+        val gate = Semaphore(DeviceTier.workers(ctx, 6))
         coroutineScope {
             for (s in missing) {
                 launch {
