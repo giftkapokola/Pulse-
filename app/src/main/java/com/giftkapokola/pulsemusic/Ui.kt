@@ -355,7 +355,7 @@ fun Root(vm: PlayerVM) {
             }
         } else {
             CompositionLocalProvider(LocalLyricKeys provides vm.lyricKeys, LocalIsPlaying provides vm.isPlaying) { Shell(vm) }
-            UpdatePrompt()
+            if (!Tour.active) UpdatePrompt()   // never on top of the feature tour
         }
     }
 }
@@ -507,8 +507,8 @@ fun Shell(vm: PlayerVM) {
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f)).padding(horizontal = 9.dp, vertical = 2.dp)
                                 )
                                 Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp)) }
-                                IconButton(onClick = { showMe = true }) { Icon(Icons.Outlined.AccountCircle, "Me", tint = Color.White, modifier = Modifier.size(26.dp)) }
+                                IconButton(onClick = { searching = true }, modifier = Modifier.tourTarget("search")) { Icon(Icons.Outlined.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                                IconButton(onClick = { showMe = true }, modifier = Modifier.tourTarget("me")) { Icon(Icons.Outlined.AccountCircle, "Me", tint = Color.White, modifier = Modifier.size(26.dp)) }
                             }
                         }
                         HeaderTabs(tab) { page -> detailKind = -1; tabScope.launch { pagerState.animateScrollToPage(page) } }
@@ -572,7 +572,7 @@ fun Shell(vm: PlayerVM) {
         }
 
         if (homeScreen) {
-            Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { miniPx = it.height }.navigationBarsPadding()) {
+            Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { miniPx = it.height }.navigationBarsPadding().tourTarget("mini")) {
                 if (vm.current != null) MiniPlayer(vm, onOpen = { showPlayer = true }, onQueue = { showQueue = true })
             }
         }
@@ -583,6 +583,11 @@ fun Shell(vm: PlayerVM) {
             exit = slideOutVertically { it }
         ) {
             PlayerScreen(vm) { showPlayer = false }
+        }
+
+        // points at tabs and buttons; only while the plain home screen is showing
+        if (homeScreen && !showPlayer && !showQueue && vm.loaded && !SelectionHost.active) {
+            FeatureTour(hasMiniPlayer = vm.current != null)
         }
 
         RuleEditorHost.open?.let { draft ->
@@ -1522,14 +1527,15 @@ private fun HeaderTabs(selected: Int, onSelect: (Int) -> Unit) {
     val tabs = TAB_ORDER.mapIndexed { page, id -> page to labels.getValue(id) }
     val list = rememberLazyListState()
     // keep the open tab in view, with the one before it peeking in from the left
-    LaunchedEffect(selected) { list.animateScrollToItem((selected - 1).coerceIn(0, tabs.lastIndex)) }
+    val shown = Tour.focusTab?.let { TAB_ORDER.indexOf(it) } ?: selected
+    LaunchedEffect(shown) { list.animateScrollToItem((shown - 1).coerceIn(0, tabs.lastIndex)) }
     LazyRow(state = list, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.fillMaxWidth()) {
         items(tabs.size) { i ->
             val page = tabs[i].first
             val label = tabs[i].second
             val on = page == selected
             Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).clickable { onSelect(page) }.padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.tourTarget("tab_" + TAB_ORDER[page]).clip(RoundedCornerShape(12.dp)).clickable { onSelect(page) }.padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
